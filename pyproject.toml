@@ -1,0 +1,40 @@
+[project]
+name = "llmrouter"
+version = "0.1.0"
+description = "Cost-aware LLM gateway: routing across models and reasoning effort (local Qwen3-4B, Claude Haiku 5.5 low/high, Claude Opus 5.5)"
+readme = "README.md"
+authors = [
+    { name = "kishore-iitr", email = "kysh3005@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    # anthropic 2.x sends API version 2026-10-21 (no sampling params; adaptive thinking + effort).
+    "anthropic>=2.17,<3",
+    "datasets>=5.2.0",
+    "httpx>=0.29.0",       # Ollama native API (T0)
+    "math-verify==0.9.0",  # MATH-500 equivalence check; pinned because it decides a metric
+    "numpy>=2.5.5",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "tqdm>=4.70.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

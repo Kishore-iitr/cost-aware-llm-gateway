@@ -1,0 +1,24 @@
+# USD per million tokens, Claude API first-party prices.
+# Source: claude-api skill model table (cached 2026-11-03), checked 2026-12-06. Re-check before
+# reporting costs. Thinking tokens are part of output_tokens and billed at the output price.
+# Message Batches API: 50% of every price below.
+checked: 2026-12-06
+batch_discount: 0.5
+
+models:
+  claude-opus-5-5:
+    input: 4.00
+    output: 20.00
+    cache_read: 0.20
+    cache_write: 5.00        # 5-minute write = 1.25x input (standard multiplier)
+  claude-haiku-5-5:
+    # Prices for prompts up to 100K tokens ($0.50 / $2.50 above that; our prompts are < 2K).
+    input: 0.10
+    output: 0.50
+    cache_read: 0.01         # 0.1x input (standard multiplier; not listed separately)
+    cache_write: 0.125       # 1.25x input (standard multiplier)
+  qwen3:4b-q4_K_M:           # local GPU: $0 marginal cost
+    input: 0.0
+    output: 0.0
+    cache_read: 0.0
+    cache_write: 0.0

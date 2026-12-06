@@ -1,0 +1,23 @@
+# Prompt pool sources, pinned to Hugging Face dataset revisions (checked 2026-12-06).
+seed: 20261206
+sources:
+  gsm8k:
+    repo: openai/gsm8k
+    revision: 740312add88f781978c0658806c59bc2815b9866
+    config: main
+    split: test           # 1,319 items
+    n: 400                # simple seeded sample (no strata)
+  math500:
+    repo: HuggingFaceH4/MATH-500
+    revision: 6e4ed1a2a79af7d8630a6b768ec859cb5af4d3be
+    split: test           # 500 items
+    n: 500                # all of them
+  mmlu_pro:
+    repo: TIGER-Lab/MMLU-Pro
+    revision: b189ec765aa7ed75c8acfea42df31fdae71f97be
+    split: test           # 12,032 items, 14 categories
+    n: 600                # equal share per category (42-43 each)
+
+# Split by source item id, stratified within each source
+# (MATH-500 by level x subject, MMLU-Pro by category). Each source keeps its 8:2:5 share.
+splits: {train: 800, val: 200, test: 500}

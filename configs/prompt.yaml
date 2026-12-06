@@ -1,0 +1,14 @@
+# One prompt template per task kind, used unchanged for every tier and baseline.
+# No system prompt. The template version and sha256 go into every run config.
+version: 1
+math: |-
+  Solve the following math problem. Keep the explanation brief, and put only the final answer inside \boxed{}.
+
+  {problem}
+mcq: |-
+  Answer the following multiple-choice question. Keep the explanation brief, and finish with "The answer is (X)", where X is the letter of the correct option.
+
+  Question: {question}
+
+  Options:
+  {options}

@@ -1,0 +1,42 @@
+# Tiers the router chooses between, plus the B-opus-low baseline.
+# Every run config records the resolved tier block (model id, effort, decoding settings).
+#
+# Claude tiers: thinking is adaptive (always on for Opus 5.5; on by default for Haiku 5.5).
+# Spend is controlled only with output_config.effort. Thinking tokens are billed as output.
+# Sampling parameters (temperature/top_p/top_k) are rejected by the API, so Claude runs are
+# not deterministic: each tier is labeled once (see PROJECT.md pitfalls).
+# No server-side `fallbacks`: the Batches API rejects it, and a fallback model would answer
+# in place of the tier being measured. A refusal counts as "no answer" (wrong).
+
+tiers:
+  T0:
+    provider: ollama
+    model: qwen3:4b-q4_K_M          # Qwen3-4B (hybrid) Q4_K_M, thinking off
+    ollama_digest: 2bfd38a7daaf     # checked 2026-12-06. NOT `qwen3:4b`: that tag now points to
+                                    # qwen3:4b-thinking-2507, which cannot turn thinking off.
+    think: false
+    # Qwen3 recommended non-thinking sampling; fixed seed so the label run is reproducible.
+    # num_ctx 4096 fits the 4 GB GPU; prompts are < 1k tokens, so 3072 new tokens fit.
+    options: {temperature: 0.7, top_p: 0.8, top_k: 20, seed: 0, num_predict: 3072, num_ctx: 4096}
+  T1:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    max_tokens: 16000
+  T2:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: high
+    max_tokens: 16000
+  T3:
+    provider: anthropic
+    model: claude-opus-5-5
+    effort: medium                  # Opus 5.5's default, set explicitly
+    max_tokens: 16000
+
+baselines:
+  B-opus-low:
+    provider: anthropic
+    model: claude-opus-5-5
+    effort: low
+    max_tokens: 16000
