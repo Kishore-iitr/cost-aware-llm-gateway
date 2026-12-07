@@ -77,7 +77,7 @@ def main() -> int:
             by_src[r["source"]].append(r)
         cost, cost_hi = 0.0, 0.0
         for src, n in counts.items():
-            rs = by_src[src]
+            rs = [r for r in by_src[src] if r["usage"]]  # skip errored rows
             mi, si = mean_se([r["usage"]["input_tokens"] for r in rs])
             mo, so = mean_se([r["usage"]["output_tokens"] for r in rs])
             unit = (mi * p["input"] + mo * p["output"]) / 1e6 * disc
@@ -107,10 +107,13 @@ def main() -> int:
                 by_src[r["source"]].append(r["latency_s"])
         secs = sum(np.mean(by_src[s]) * n for s, n in lock["counts"]["pool"].items())
         m = rec["metrics"]
+        out_tok = sum(r["usage"].get("output_tokens", 0) for r in rows)
+        eval_s = sum(r["meta"].get("eval_s", 0) for r in rows)
         lines += [
             f"T0 (local, $0): pilot accuracy {m['n_correct']}/{m['n']}, mean output "
-            f"{m['tokens']['output_tokens']['mean']:.0f} tokens, est. {secs / 3600:.1f} h for "
-            f"all 1,500 prompts (sequential, warm model).",
+            f"{m['tokens']['output_tokens']['mean']:.0f} tokens, decode speed "
+            f"{out_tok / max(eval_s, 1e-9):.1f} tokens/s, est. {secs / 3600:.1f} h for all 1,500 "
+            f"prompts (sequential, warm model). Speed depends on what else uses the GPU.",
             "",
         ]
     lines.append("Pilot accuracies are on 30 train items and are not results.")

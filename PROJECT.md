@@ -154,3 +154,21 @@ _(Claude appends here at the end of each session.)_
 2. Run `uv run scripts/run_pilot.py --systems T1,T2,T3,B-opus-low --submit`, then `uv run scripts/estimate_cost.py`. Report the full-labeling estimate and stop for approval (M1's last item).
 3. With the GPU free: `uv run scripts/run_pilot.py --systems T0` (free) for T0 speed and extractor checks on MATH/MMLU-Pro.
 4. M2: labeling script (reuses `label.run_system`; T0 overnight, T1–T3 via Batches, B-opus-low on test).
+
+### 2026-12-07 — session 1 (cont.): T0 pilot done; paid pilot still blocked on credentials
+
+**Done**
+- **T0 pilot (free, local)** on the 30 pilot train items → `results/pilot/20261207-122408_pilot-T0.json` (+ `.items.jsonl`). 20/30 correct (GSM8K 9/10, MATH-500 9/10, MMLU-Pro 2/10); no-answer rate 0; extraction rules used: boxed 20, "answer is" 10; mean output 253 tokens (max 1,050); 0 max-token stops. Pilot numbers on 30 train items, not results.
+- Checked 3 wrong MMLU-Pro replies by hand: the extractor read the letter correctly and the model picked the wrong option. The low MMLU-Pro score is the model (10 options, brief answers), not the grader.
+- **Harness fixes** found by the pilot: a level-5 MATH item hit the 600 s HTTP timeout while the GPU was shared. Local runs now retry errored rows on resume instead of keeping them, the Ollama timeout is 1,800 s, and `estimate_cost.py` skips errored rows and prints the measured decode speed.
+
+**T0 speed on this laptop:** 5.5 tokens/s average over the pilot, because other jobs (`p3_reconstruction.py`, then `pytest tests/phase2/...`) were holding 1.2–2.1 GB of the 4 GB GPU. With the GPU free it was ~16 tokens/s, still with 36% of the model on the CPU (Ollama sizes the 4096-token context at 3.7 GB). At 5.5 tokens/s, labeling all 1,500 prompts would take ~20 h.
+
+**Option raised by the user: run T0 labeling on Kaggle (T4, 16 GB).** This is valid if Kaggle runs the *same* model file and settings: Ollama with `qwen3:4b-q4_K_M` (digest `2bfd38a7daaf`, which the client checks), `think:false`, the same options and seed. Don't swap in fp16/vLLM: that would label a different model than the one the gateway serves. Latency/overhead (M6) and the live demo stay on the laptop, where the gateway runs. The run JSON records `hardware`. Needs: the repo reachable from Kaggle (GitHub push or a Kaggle dataset), internet on in the notebook, a thin notebook (install Ollama → pull model → `prepare_data.py --check` → labeling script), and possibly a lower `requires-python` if Kaggle's Python is older than 3.12.
+
+**Still blocked:** paid pilot (no Claude credentials; needs your OK, cap $9.86, rough guess about $1). Then the full-labeling estimate and approval (end of M1).
+
+**Next steps**
+1. You: credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the pilot.
+2. `uv run scripts/run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `uv run scripts/estimate_cost.py` → report the full-labeling estimate and wait for approval.
+3. M2: `scripts/label_tier.py` (wraps `label.run_system` for the 1,500 pool items) + a Kaggle notebook for T0 if you want to use Kaggle.

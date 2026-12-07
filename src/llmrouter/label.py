@@ -116,7 +116,8 @@ def _run_local(client, items: list[dict], partial: Path, model: str) -> list[dic
         for line in partial.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 r = json.loads(line)
-                done[r["id"]] = r
+                if not r.get("error"):  # errored rows (timeouts, server down) are retried
+                    done[r["id"]] = r
     todo = [it for it in items if it["id"] not in done]
     partial.parent.mkdir(parents=True, exist_ok=True)
     with open(partial, "a", encoding="utf-8", newline="\n") as f:

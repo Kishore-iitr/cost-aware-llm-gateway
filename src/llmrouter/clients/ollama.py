@@ -16,7 +16,7 @@ from . import Completion
 
 
 class OllamaTier:
-    def __init__(self, tier: Tier, base_url: str | None = None, timeout_s: float = 600.0):
+    def __init__(self, tier: Tier, base_url: str | None = None, timeout_s: float = 1800.0):
         if tier.provider != "ollama":
             raise ValueError(tier)
         self.tier = tier
