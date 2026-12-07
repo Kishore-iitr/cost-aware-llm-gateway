@@ -1,0 +1,183 @@
+{
+  "run_id": "20261207-081003_pilot-T0",
+  "system_id": "T0",
+  "description": "PILOT T0: qwen3:4b-q4_K_M",
+  "config": {
+    "system": {
+      "id": "T0",
+      "provider": "ollama",
+      "model": "qwen3:4b-q4_K_M",
+      "effort": null,
+      "max_tokens": null,
+      "think": false,
+      "options": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "seed": 0,
+        "num_predict": 3072,
+        "num_ctx": 4096
+      },
+      "ollama_digest": "2bfd38a7daaf"
+    },
+    "prompt_template": {
+      "version": 1,
+      "sha256": "c1d8e6af432bb8c3408029a5d339d4161141631a2e5a2b774f04b28efd14ff31"
+    },
+    "mode": "local",
+    "ollama": {
+      "version": "0.40.21",
+      "installed_digest": "2bfd38a7daaf"
+    }
+  },
+  "git_sha": "850d1b6",
+  "dataset": {
+    "name": "router-pool pilot",
+    "split": "train",
+    "n": 30,
+    "sha256": "cfd03aaedf6f426aba1840384cf42612e7e1f7c73c2ae2b197151c8f2ace4454"
+  },
+  "metrics": {
+    "n": 30,
+    "accuracy": 0.7333333333333333,
+    "n_correct": 22,
+    "accuracy_by_source": {
+      "gsm8k": 1.0,
+      "math500": 0.9,
+      "mmlu_pro": 0.3
+    },
+    "n_by_source": {
+      "gsm8k": 10,
+      "math500": 10,
+      "mmlu_pro": 10
+    },
+    "no_answer_rate": 0.03333333333333333,
+    "extract_methods": {
+      "boxed": 20,
+      "answer_is": 9,
+      "none": 1
+    },
+    "n_errors": 0,
+    "n_refusals": 0,
+    "n_max_tokens_stops": 1,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0,
+    "latency_p50_s": 3.2497484894999786,
+    "latency_p95_s": 50.104633997199876,
+    "tokens": {
+      "input_tokens": {
+        "mean": 148.33333333333334,
+        "p50": 120.0,
+        "p90": 259.0000000000001,
+        "max": 422.0,
+        "n": 30
+      },
+      "output_tokens": {
+        "mean": 355.6,
+        "p50": 171.0,
+        "p90": 765.0000000000001,
+        "max": 3072.0,
+        "n": 30
+      },
+      "thinking_tokens": {
+        "mean": 0.0,
+        "p50": 0.0,
+        "p90": 0.0,
+        "max": 0.0,
+        "n": 30
+      }
+    },
+    "tokens_by_source": {
+      "gsm8k": {
+        "input_tokens": {
+          "mean": 106.4,
+          "p50": 117.5,
+          "p90": 127.5,
+          "max": 132.0,
+          "n": 10
+        },
+        "output_tokens": {
+          "mean": 137.2,
+          "p50": 121.5,
+          "p90": 224.1,
+          "max": 225.0,
+          "n": 10
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 10
+        }
+      },
+      "math500": {
+        "input_tokens": {
+          "mean": 100.7,
+          "p50": 98.5,
+          "p90": 124.29999999999998,
+          "max": 181.0,
+          "n": 10
+        },
+        "output_tokens": {
+          "mean": 441.0,
+          "p50": 248.5,
+          "p90": 902.6999999999998,
+          "max": 1413.0,
+          "n": 10
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 10
+        }
+      },
+      "mmlu_pro": {
+        "input_tokens": {
+          "mean": 237.9,
+          "p50": 220.0,
+          "p90": 359.0,
+          "max": 422.0,
+          "n": 10
+        },
+        "output_tokens": {
+          "mean": 488.6,
+          "p50": 122.0,
+          "p90": 930.8999999999992,
+          "max": 3072.0,
+          "n": 10
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 10
+        }
+      }
+    }
+  },
+  "per_item_file": "results/pilot/20261207-081003_pilot-T0.items.jsonl",
+  "usage": {
+    "input_tokens": 4450,
+    "output_tokens": 10668,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0
+  },
+  "cost_usd": 0.0,
+  "batch": null,
+  "hardware": "Tesla T4, 15360 MiB (Ollama)",
+  "software": {
+    "python": "3.12.3",
+    "anthropic": "2.17.0",
+    "httpx": "0.29.0",
+    "math-verify": "0.9.0",
+    "datasets": "5.2.0"
+  },
+  "started_at": "2026-12-07T08:10:03+00:00",
+  "duration_s": 359.339469707,
+  "notes": "Pilot on 30 train items to measure tokens and cost. Not a result."
+}

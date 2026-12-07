@@ -1,0 +1,183 @@
+{
+  "run_id": "20261207-081635_T0",
+  "system_id": "T0",
+  "description": "T0: qwen3:4b-q4_K_M",
+  "config": {
+    "system": {
+      "id": "T0",
+      "provider": "ollama",
+      "model": "qwen3:4b-q4_K_M",
+      "effort": null,
+      "max_tokens": null,
+      "think": false,
+      "options": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "seed": 0,
+        "num_predict": 3072,
+        "num_ctx": 4096
+      },
+      "ollama_digest": "2bfd38a7daaf"
+    },
+    "prompt_template": {
+      "version": 1,
+      "sha256": "c1d8e6af432bb8c3408029a5d339d4161141631a2e5a2b774f04b28efd14ff31"
+    },
+    "mode": "local",
+    "ollama": {
+      "version": "0.40.21",
+      "installed_digest": "2bfd38a7daaf"
+    }
+  },
+  "git_sha": "850d1b6",
+  "dataset": {
+    "name": "router-pool",
+    "split": "pool",
+    "n": 1500,
+    "sha256": "0b5ad06331d11dd882fc1ef7e63b11b5d9554c78b3e127be3982fae85ee5e0ef"
+  },
+  "metrics": {
+    "n": 1500,
+    "accuracy": 0.7213333333333334,
+    "n_correct": 1082,
+    "accuracy_by_source": {
+      "gsm8k": 0.895,
+      "math500": 0.78,
+      "mmlu_pro": 0.5566666666666666
+    },
+    "n_by_source": {
+      "gsm8k": 400,
+      "math500": 500,
+      "mmlu_pro": 600
+    },
+    "no_answer_rate": 0.007333333333333333,
+    "extract_methods": {
+      "boxed": 892,
+      "none": 11,
+      "answer_is": 597
+    },
+    "n_errors": 0,
+    "n_refusals": 0,
+    "n_max_tokens_stops": 10,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0,
+    "latency_p50_s": 2.8409015825001234,
+    "latency_p95_s": 15.933967745200055,
+    "tokens": {
+      "input_tokens": {
+        "mean": 159.866,
+        "p50": 119.0,
+        "p90": 303.0,
+        "max": 855.0,
+        "n": 1500
+      },
+      "output_tokens": {
+        "mean": 250.43,
+        "p50": 137.0,
+        "p90": 528.0,
+        "max": 3072.0,
+        "n": 1500
+      },
+      "thinking_tokens": {
+        "mean": 0.0,
+        "p50": 0.0,
+        "p90": 0.0,
+        "max": 0.0,
+        "n": 1500
+      }
+    },
+    "tokens_by_source": {
+      "gsm8k": {
+        "input_tokens": {
+          "mean": 98.5775,
+          "p50": 95.5,
+          "p90": 126.10000000000002,
+          "max": 180.0,
+          "n": 400
+        },
+        "output_tokens": {
+          "mean": 130.9075,
+          "p50": 121.0,
+          "p90": 197.10000000000002,
+          "max": 429.0,
+          "n": 400
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 400
+        }
+      },
+      "math500": {
+        "input_tokens": {
+          "mean": 109.94,
+          "p50": 89.0,
+          "p90": 180.10000000000002,
+          "max": 830.0,
+          "n": 500
+        },
+        "output_tokens": {
+          "mean": 454.89,
+          "p50": 296.5,
+          "p90": 967.4000000000001,
+          "max": 3072.0,
+          "n": 500
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 500
+        }
+      },
+      "mmlu_pro": {
+        "input_tokens": {
+          "mean": 242.33,
+          "p50": 207.0,
+          "p90": 417.0,
+          "max": 855.0,
+          "n": 600
+        },
+        "output_tokens": {
+          "mean": 159.72833333333332,
+          "p50": 86.0,
+          "p90": 366.30000000000007,
+          "max": 3072.0,
+          "n": 600
+        },
+        "thinking_tokens": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "max": 0.0,
+          "n": 600
+        }
+      }
+    }
+  },
+  "per_item_file": "results/runs/20261207-081635_T0.items.jsonl",
+  "usage": {
+    "input_tokens": 239799,
+    "output_tokens": 375645,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0
+  },
+  "cost_usd": 0.0,
+  "batch": null,
+  "hardware": "Tesla T4, 15360 MiB (Ollama)",
+  "software": {
+    "python": "3.12.3",
+    "anthropic": "2.17.0",
+    "httpx": "0.29.0",
+    "math-verify": "0.9.0",
+    "datasets": "5.2.0"
+  },
+  "started_at": "2026-12-07T08:16:35+00:00",
+  "duration_s": 7808.7231228109995,
+  "notes": ""
+}

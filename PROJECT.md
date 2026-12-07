@@ -187,3 +187,18 @@ _(Claude appends here at the end of each session.)_
 1. You: run the notebook on Kaggle (it clones the public repo https://github.com/Kishore-iitr/cost-aware-llm-gateway, the `origin` of this repo; GPU T4 + Internet on → Save & Run All), download `t0_labels.zip`, unzip it into the repo root. Then Claude checks the run (n = 1,500, 0 errors, dataset sha256 = pool lock, model digest) and commits it.
 2. You: Claude credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the paid pilot (cap $9.86, rough guess about $1).
 3. `run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `estimate_cost.py` → full-labeling estimate → your approval → `label_tier.py --system T1 --submit` (then T2, T3, B-opus-low).
+
+### 2026-12-07 — session 1 (cont.): T0 labels done on Kaggle (M2, T0 part)
+
+**Done**
+- **T0 run `20261207-081635_T0`** (`results/runs/`): all 1,500 pool items, Kaggle Tesla T4, git `850d1b6` cloned from GitHub, Ollama 0.40.21, model digest `2bfd38a7daaf`, 7,809 s. From the run JSON: accuracy 1,082/1,500 = 0.721 (GSM8K 0.895, MATH-500 0.780, MMLU-Pro 0.557); no-answer rate 0.0073 (11 items); 0 errors; 10 max-token stops (8 MATH, 2 MMLU-Pro; none correct); mean output 250 tokens.
+- From its per-item file, by split: train 581/800, val 142/200, **test 359/500** (GSM8K 115/133, MATH-500 126/167, MMLU-Pro 118/200).
+- **Checks passed** (script in the session scratchpad, not committed): dataset sha256 = pool lock; ids and gold = the frozen pool; 0 errors; every metric in the run JSON recomputes from the rows; **re-grading all 1,500 replies on Windows gives the same verdict, prediction and rule as on Kaggle (Linux)**.
+- **T4 check pilot `20261207-081003_pilot-T0`** (`results/pilot/`): same 30 train items as the laptop pilot; 22/30 on the T4 vs 20/30 on the laptop, same verdict on 26/30 (sampling at T=0.7 on different hardware).
+- Kaggle run ids are in UTC; laptop run ids are in local time (IST).
+
+**Open problem: 2 likely grader false negatives in MATH-500** (found by reading all wrong MATH-500 answers next to gold; the 42 wrong GSM8K answers are all real mistakes): `precalculus/452` (test) pred `\text{(E) Hyperbola}` vs gold `\text{(E)}`, and `prealgebra/1865` (train) pred `12^{\text{th}} \text{ grade}` vs gold `12`. Not fixed: changing what counts as correct is your call. If fixed, the grader change applies to every system and the stored replies get re-graded (no re-run); the T0 run would change by these 2 items. This review looked at test items, which must be said in the README if the grader changes.
+
+**Next steps**
+1. You: decide on the grader fix above.
+2. You: Claude credentials + OK for the paid pilot (cap $9.86, rough guess about $1) → `estimate_cost.py` → approval → T1–T3 + B-opus-low labeling.
