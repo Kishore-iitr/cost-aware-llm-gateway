@@ -202,3 +202,15 @@ _(Claude appends here at the end of each session.)_
 **Next steps**
 1. You: decide on the grader fix above.
 2. You: Claude credentials + OK for the paid pilot (cap $9.86, rough guess about $1) → `estimate_cost.py` → approval → T1–T3 + B-opus-low labeling.
+
+### 2026-12-07 — session 1 (cont.): grader fix (your OK) + T0 regrade
+
+**Done**
+- **Grader fix** (commit `65cffd8`, `src/llmrouter/grade.py`), MATH-500 only, same grader for every system: (1) ordinal suffixes right after a number (`12^{\text{th}}`, `12^{th}`, `12th`, …) are dropped before comparing, because math-verify read them as powers; a number followed by plain words gets the words as a `\text{}` unit, which math-verify already ignored. (2) When the gold is a single option letter (`\text{(E)}`; 3 MATH-500 items), the reply is graded on its one option letter (`(E) Hyperbola` → E); a reply naming two options is wrong. 13 new pytest cases (116 tests pass); all 500 MATH-500 golds still match themselves.
+- **`scripts/regrade.py`**: re-grades stored replies with the current grader (no model calls), rewrites verdicts and metrics, and appends a `regrades` entry (date, grader sha, before/after, changed ids) to the run JSON. It refuses to write with uncommitted code. `--check` only reports.
+- **T0 regraded** (`20261207-081635_T0`, grader `65cffd8`): 1,082 → **1,084/1,500 = 0.723** (MATH-500 0.780 → 0.784). Exactly the two flagged items flipped (wrong → right); one other row (`precalculus/819`) only changed its grade note. By split (from the per-item file): train 582/800, val 142/200, **test 360/500** (MATH-500 127/167). Both T0 pilots: no verdict changes (not rewritten).
+- **Test-set disclosure (must go in the README):** the two cases were found by reading T0's wrong MATH-500 answers on the whole pool, which includes test items (`precalculus/452` is a test item). The fix is a grader correction applied to every system before any other system was labeled, not a tuning decision for any system.
+
+**Next steps**
+1. You: Claude credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the paid pilot (cap $9.86, rough guess about $1).
+2. `run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `estimate_cost.py` → full-labeling estimate → your approval → `label_tier.py --system T1 --submit` (then T2, T3, B-opus-low).

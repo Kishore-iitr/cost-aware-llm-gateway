@@ -39,11 +39,11 @@
   },
   "metrics": {
     "n": 1500,
-    "accuracy": 0.7213333333333334,
-    "n_correct": 1082,
+    "accuracy": 0.7226666666666667,
+    "n_correct": 1084,
     "accuracy_by_source": {
       "gsm8k": 0.895,
-      "math500": 0.78,
+      "math500": 0.784,
       "mmlu_pro": 0.5566666666666666
     },
     "n_by_source": {
@@ -179,5 +179,29 @@
   },
   "started_at": "2026-12-07T08:16:35+00:00",
   "duration_s": 7808.7231228109995,
-  "notes": ""
+  "notes": "",
+  "regrades": [
+    {
+      "at": "2026-12-07T12:26:17+00:00",
+      "git_sha": "65cffd8",
+      "n_correct_before": 1082,
+      "n_correct_after": 1084,
+      "changed": [
+        {
+          "id": "math500-test/prealgebra/1865",
+          "before": false,
+          "after": true,
+          "pred": "12^{\\text{th}} \\text{ grade}",
+          "grade_note": "math_verify"
+        },
+        {
+          "id": "math500-test/precalculus/452",
+          "before": false,
+          "after": true,
+          "pred": "\\text{(E) Hyperbola}",
+          "grade_note": "choice_letter"
+        }
+      ]
+    }
+  ]
 }
