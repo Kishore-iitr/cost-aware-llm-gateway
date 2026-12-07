@@ -1,16 +1,21 @@
-"""Run one system (a tier or a baseline) over a list of items: generate, grade, log.
+"""Run one tier over a list of items: generate, grade, log.
 
-Shared by the pilot (scripts/run_pilot.py) and the full labeling run (M2), so both use the
-same prompt, extractor, grader and run-record format.
+Shared by the pilot (scripts/run_pilot.py) and the full labeling run (scripts/label_tier.py),
+so both use the same prompt, extractor, grader and run-record format. Every tier is a local
+Ollama model; nothing here calls a paid service.
+
+Progress is appended to data/partial/<tag>_<split>.jsonl after every item, so a run can stop
+(crash, time limit, end of a Kaggle session) and resume; errored items are retried on resume.
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +25,6 @@ from . import DATA, ROOT
 from .clients import Completion
 from .data import items_sha256
 from .grade import grade_item
-from .pricing import add_usage, cost_usd, pricing
 from .prompts import messages, template_info
 from .runlog import (
     git_sha,
@@ -33,7 +37,9 @@ from .runlog import (
 )
 from .tiers import Tier
 
-BATCH_STATE_DIR = DATA / "batches"
+
+class Incomplete(RuntimeError):
+    """The run stopped at its time limit; progress is kept in the checkpoint file."""
 
 
 def _rel(path: Path) -> str:
@@ -58,15 +64,11 @@ def gpu_name() -> str | None:
         return None
 
 
-def paid_cost_cap(system: Tier, items: list[dict], batch: bool) -> tuple[int, float]:
-    """Upper bound for a paid run: every reply uses all max_tokens; input ~ chars/3 (rough)."""
-    from .prompts import render
-
-    p = pricing()["models"][system.model]
-    disc = pricing()["batch_discount"] if batch else 1.0
-    in_tok = sum(len(render(it)) // 3 for it in items)
-    cap = (in_tok * p["input"] + len(items) * system.max_tokens * p["output"]) / 1e6 * disc
-    return in_tok, cap
+def add_usage(total: dict, usage: dict) -> dict:
+    for k, v in usage.items():
+        if isinstance(v, int | float):
+            total[k] = total.get(k, 0) + v
+    return total
 
 
 def _pct(xs: list[float], q: float) -> float | None:
@@ -74,7 +76,8 @@ def _pct(xs: list[float], q: float) -> float | None:
 
 
 def token_stats(rows: list[dict], key: str) -> dict:
-    xs = [r["usage"].get(key, 0) for r in rows if r.get("usage")]
+    # None = not reported (thinking tokens of thinking tiers): left out, not counted as 0
+    xs = [r["usage"][key] for r in rows if r.get("usage") and r["usage"].get(key) is not None]
     if not xs:
         return {}
     return {
@@ -121,7 +124,7 @@ def summarize(rows: list[dict]) -> dict:
     return m
 
 
-def make_row(item: dict, comp: Completion, model: str, batch: bool) -> dict:
+def make_row(item: dict, comp: Completion) -> dict:
     g = grade_item(item, comp.text)
     return {
         "id": item["id"],
@@ -134,7 +137,7 @@ def make_row(item: dict, comp: Completion, model: str, batch: bool) -> dict:
         "grade_note": g.note,
         "stop_reason": comp.stop_reason,
         "usage": comp.usage,
-        "cost_usd": cost_usd(model, comp.usage, batch=batch) if comp.usage else 0.0,
+        "cost_usd": 0.0,  # local model: no API cost (compute cost = GPU-seconds, M2/M3)
         "latency_s": comp.latency_s,
         "error": comp.error,
         "request_id": comp.request_id,
@@ -143,8 +146,7 @@ def make_row(item: dict, comp: Completion, model: str, batch: bool) -> dict:
     }
 
 
-def _run_local(client, items: list[dict], partial: Path, model: str) -> list[dict]:
-    """Sequential local generation with an append-only checkpoint (resumable)."""
+def _load_done(partial: Path) -> dict[str, dict]:
     done = {}
     if partial.exists():
         for line in partial.read_text(encoding="utf-8").splitlines():
@@ -152,54 +154,49 @@ def _run_local(client, items: list[dict], partial: Path, model: str) -> list[dic
                 r = json.loads(line)
                 if not r.get("error"):  # errored rows (timeouts, server down) are retried
                     done[r["id"]] = r
+    return done
+
+
+def _run_local(
+    client, items: list[dict], partial: Path, workers: int = 1, stop_at: float | None = None
+) -> list[dict]:
+    """Generate with an append-only checkpoint. `workers` > 1 sends parallel requests to the
+    same Ollama server (set OLLAMA_NUM_PARALLEL to match). `stop_at` (unix time): start no new
+    item after it, finish the ones in flight, then raise Incomplete."""
+    done = _load_done(partial)
     todo = [it for it in items if it["id"] not in done]
     partial.parent.mkdir(parents=True, exist_ok=True)
-    with open(partial, "a", encoding="utf-8", newline="\n") as f:
-        for it in tqdm(todo, desc=client.tier.id, initial=len(done), total=len(items)):
-            row = make_row(it, client.complete(messages(it)), model, batch=False)
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            f.flush()
-            done[it["id"]] = row
-    return [done[it["id"]] for it in items]
+    lock = threading.Lock()
+    with (
+        open(partial, "a", encoding="utf-8", newline="\n") as f,
+        tqdm(desc=client.tier.id, initial=len(done), total=len(items)) as bar,
+        ThreadPoolExecutor(max_workers=workers) as ex,
+    ):
 
+        def work(it: dict) -> None:
+            row = make_row(it, client.complete(messages(it)))
+            with lock:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                done[it["id"]] = row
+                bar.update(1)
 
-def _run_live(client, items: list[dict], model: str, workers: int) -> list[dict]:
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        comps = list(
-            tqdm(
-                ex.map(lambda it: client.complete(messages(it)), items),
-                total=len(items),
-                desc=client.tier.id,
-            )
+        queue, running = list(todo), set()
+        while queue or running:
+            while queue and len(running) < workers and (stop_at is None or time.time() < stop_at):
+                running.add(ex.submit(work, queue.pop(0)))
+            if not running:
+                break  # time is up and nothing is in flight
+            finished, running = wait(running, return_when=FIRST_COMPLETED)
+            for fut in finished:
+                fut.result()  # re-raise worker exceptions
+    missing = [it["id"] for it in items if it["id"] not in done]
+    if missing:
+        raise Incomplete(
+            f"stopped at the time limit with {len(items) - len(missing)}/{len(items)} items done; "
+            f"progress is in {partial}. Re-run the same command to resume."
         )
-    return [make_row(it, c, model, batch=False) for it, c in zip(items, comps, strict=True)]
-
-
-def _run_batch(
-    client, items: list[dict], run_id: str, resume_state: Path | None, poll_s: float
-) -> tuple[list[dict], dict]:
-    if resume_state:
-        state = json.loads(resume_state.read_text(encoding="utf-8"))
-        batch_id = state["batch_id"]
-        print(f"  resuming batch {batch_id}")
-    else:
-        state_file = BATCH_STATE_DIR / f"{run_id}.json"
-        batch_id = client.submit_batch([(it["id"], messages(it)) for it in items], state_file)
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-        print(f"  submitted batch {batch_id} ({len(items)} requests); state: {state_file}")
-    batch = client.wait_batch(batch_id, poll_s=poll_s)
-    results = client.collect_batch(batch_id, state["custom_ids"])
-    missing = Completion(None, None, error="missing from batch results")
-    rows = [
-        make_row(it, results.get(it["id"], missing), client.tier.model, batch=True) for it in items
-    ]
-    info = {
-        "batch_id": batch_id,
-        "created_at": str(batch.created_at),
-        "ended_at": str(batch.ended_at),
-        "request_counts": batch.request_counts.model_dump(),
-    }
-    return rows, info
+    return [done[it["id"]] for it in items]
 
 
 def run_system(
@@ -209,59 +206,44 @@ def run_system(
     out_dir: Path,
     dataset_name: str,
     split: str,
-    mode: str = "batch",
     description: str = "",
     notes: str = "",
     run_tag: str | None = None,
-    resume_state: Path | None = None,
-    live_workers: int = 4,
-    poll_s: float = 30.0,
     extra_config: dict | None = None,
     hardware: str | None = None,
+    workers: int = 1,
+    stop_at: float | None = None,
 ) -> dict:
+    if system.provider != "ollama":
+        raise ValueError(f"{system.id}: only local Ollama tiers are supported")
+    from .clients.ollama import OllamaTier
+
     run_id = make_run_id(run_tag or system.id)
     started, t0 = utc_now(), time.perf_counter()
+    client = OllamaTier(system)
     config = {
         "system": system.to_dict(),
         "prompt_template": template_info(),
-        "mode": mode,
+        "mode": "local",
+        "workers": workers,
+        "ollama": {"version": client.version(), "installed_digest": client.digest()},
         **(extra_config or {}),
     }
-    batch_info = None
-
-    if system.provider == "ollama":
-        from .clients.ollama import OllamaTier
-
-        client = OllamaTier(system)
-        config["ollama"] = {"version": client.version(), "installed_digest": client.digest()}
-        if system.ollama_digest and config["ollama"]["installed_digest"] != system.ollama_digest:
-            raise RuntimeError(
-                f"installed {system.model} digest "
-                f"{config['ollama']['installed_digest']} != config "
-                f"{system.ollama_digest}"
-            )
-        config["mode"] = "local"
-        partial = DATA / "partial" / f"{run_tag or system.id}_{split}.jsonl"
-        rows = _run_local(client, items, partial, system.model)
-        errored = [r["id"] for r in rows if r.get("error")]
-        if errored:
-            raise RuntimeError(
-                f"{len(errored)} items errored (first: {errored[0]}: "
-                f"{next(r['error'] for r in rows if r.get('error'))}). Progress is kept in "
-                f"{partial}; re-run the same command to retry them. No run JSON was written."
-            )
-        hardware = hardware or f"{gpu_name() or 'unknown GPU'} (Ollama)"
-    else:
-        from .clients.claude import ClaudeTier
-
-        client = ClaudeTier(system)
-        if mode == "batch":
-            rows, batch_info = _run_batch(client, items, run_id, resume_state, poll_s)
-        elif mode == "live":
-            rows = _run_live(client, items, system.model, live_workers)
-        else:
-            raise ValueError(mode)
-        hardware = hardware or "API"
+    if system.ollama_digest and config["ollama"]["installed_digest"] != system.ollama_digest:
+        raise RuntimeError(
+            f"installed {system.model} digest {config['ollama']['installed_digest']} != "
+            f"config {system.ollama_digest}"
+        )
+    partial = DATA / "partial" / f"{run_tag or system.id}_{split}.jsonl"
+    n_resumed = len(_load_done(partial))  # done in earlier sessions (not in duration_s)
+    rows = _run_local(client, items, partial, workers=workers, stop_at=stop_at)
+    errored = [r["id"] for r in rows if r.get("error")]
+    if errored:
+        raise RuntimeError(
+            f"{len(errored)} items errored (first: {errored[0]}: "
+            f"{next(r['error'] for r in rows if r.get('error'))}). Progress is kept in "
+            f"{partial}; re-run the same command to retry them. No run JSON was written."
+        )
 
     usage: dict = {}
     for r in rows:
@@ -272,7 +254,7 @@ def run_system(
         "run_id": run_id,
         "system_id": system.id,
         "description": description
-        or f"{system.id}: {system.model}" + (f", effort {system.effort}" if system.effort else ""),
+        or f"{system.id}: {system.model}, thinking {'on' if system.think else 'off'}",
         "config": config,
         "git_sha": git_sha(ROOT),
         "dataset": {
@@ -284,15 +266,15 @@ def run_system(
         "metrics": metrics,
         "per_item_file": _rel(per_item),
         "usage": usage,
-        "cost_usd": metrics["cost_usd"],
-        "batch": batch_info,
-        "hardware": hardware,
+        "cost_usd": 0.0,
+        "hardware": hardware or f"{gpu_name() or 'unknown GPU'} (Ollama)",
         "software": {
             "python": python_version(),
-            **package_versions(["anthropic", "httpx", "math-verify", "datasets"]),
+            **package_versions(["httpx", "math-verify", "datasets"]),
         },
         "started_at": started,
-        "duration_s": time.perf_counter() - t0,
+        "duration_s": time.perf_counter() - t0,  # this session only
+        "items_from_earlier_sessions": n_resumed,
         "notes": notes,
     }
     write_jsonl(per_item, rows)

@@ -1,10 +1,10 @@
 {
-  "run_id": "20261207-081635_T0",
-  "system_id": "T0",
-  "description": "T0: qwen3:4b-q4_K_M",
+  "run_id": "20261207-081635_qwen4b",
+  "system_id": "qwen4b",
+  "description": "qwen4b: qwen3:4b-q4_K_M, thinking off (labeled as T0)",
   "config": {
     "system": {
-      "id": "T0",
+      "id": "qwen4b",
       "provider": "ollama",
       "model": "qwen3:4b-q4_K_M",
       "effort": null,
@@ -159,7 +159,7 @@
       }
     }
   },
-  "per_item_file": "results/runs/20261207-081635_T0.items.jsonl",
+  "per_item_file": "results/runs/20261207-081635_qwen4b.items.jsonl",
   "usage": {
     "input_tokens": 239799,
     "output_tokens": 375645,
@@ -203,5 +203,11 @@
         }
       ]
     }
-  ]
+  ],
+  "renamed_from": {
+    "run_id": "20261207-081635_T0",
+    "system_id": "T0",
+    "at": "2026-12-07T12:57:24+00:00",
+    "reason": "tier ids became model names when the project switched to free local tiers; model and settings unchanged"
+  }
 }

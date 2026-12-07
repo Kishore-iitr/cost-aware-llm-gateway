@@ -1,18 +1,19 @@
-"""M2: label one system on the frozen prompt pool (same harness as the pilot).
+"""M2: label one tier on the frozen prompt pool (same harness as the pilot). Free: local Ollama.
 
-    uv run scripts/label_tier.py --system T0                        # local GPU or Kaggle; free
-    uv run scripts/label_tier.py --system T0 --limit 10             # smoke check -> results/smoke
-    uv run scripts/label_tier.py --system T1                        # paid: dry run, prints cost cap
-    uv run scripts/label_tier.py --system T1 --submit               # paid: needs the user's OK
-    uv run scripts/label_tier.py --system T1 --resume-batch data/batches/<run_id>.json
+    uv run scripts/label_tier.py --system qwen4b                    # laptop GPU or Kaggle
+    uv run scripts/label_tier.py --system qwen4b --limit 10         # smoke check -> results/smoke
+    uv run scripts/label_tier.py --system qwen4b-think --workers 4 --stop-at 1765150000
 
-Tiers T0-T3 label all 1,500 pool items (train + val + test: the router trains on train, picks
-its operating point on val, and is scored on test). B-opus-low labels the 500 test items only.
-The split files are checked against configs/splits.lock.json before anything runs.
+Tiers label all 1,500 pool items (train + val + test: the router trains on train, picks its
+operating point on val, and is scored on test). The split files are checked against
+configs/splits.lock.json before anything runs.
 
-T0 is resumable: progress is appended to data/partial/<tag>_<split>.jsonl and a re-run skips
-finished items (errored items are retried). Paid systems use the Message Batches API by
-default; the batch id is saved to data/batches/ right after submission.
+Resumable: progress is appended to data/partial/<tag>_<split>.jsonl and a re-run skips finished
+items (errored items are retried). --workers N sends N requests at once to one Ollama server
+(start it with OLLAMA_NUM_PARALLEL=N). --stop-at (unix time) stops starting new items after
+that time, for Kaggle's 12 h session limit.
+
+Exit codes: 0 done (run JSON written), 3 stopped at --stop-at (resume later), 1 error.
 """
 
 from __future__ import annotations
@@ -25,31 +26,26 @@ from dotenv import load_dotenv
 
 from llmrouter import CONFIGS, DATA, RESULTS, ROOT
 from llmrouter.data import hash_key, load_frozen
-from llmrouter.label import paid_cost_cap, run_system
-from llmrouter.tiers import load_systems
+from llmrouter.label import Incomplete, run_system
+from llmrouter.tiers import load_systems, tier_ids
+
+EXIT_STOPPED = 3
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--system", required=True, help="T0, T1, T2, T3 or B-opus-low")
-    ap.add_argument(
-        "--split", help="pool | train | val | test (default: pool for tiers, test for baselines)"
-    )
-    ap.add_argument("--mode", choices=["batch", "live"], default="batch")
-    ap.add_argument("--submit", action="store_true", help="actually call the paid API")
-    ap.add_argument("--resume-batch", help="state file of a submitted batch, to collect it")
+    ap.add_argument("--system", required=True, help=f"one of {', '.join(tier_ids())}")
+    ap.add_argument("--split", default="pool", help="pool | train | val | test")
     ap.add_argument("--limit", type=int, help="first N items in hash order (smoke check)")
     ap.add_argument("--out-dir", help="default results/runs (results/smoke with --limit)")
     ap.add_argument("--hardware", help="override the hardware string in the run record")
-    ap.add_argument("--poll-s", type=float, default=60.0)
+    ap.add_argument("--workers", type=int, default=1, help="parallel requests to Ollama")
+    ap.add_argument("--stop-at", type=float, help="unix time: start no new items after it")
     args = ap.parse_args()
 
-    load_dotenv()
-    systems = load_systems()
-    system = systems[args.system]
-    is_baseline = not args.system.startswith("T")
-    split = args.split or ("test" if is_baseline else "pool")
-    items = load_frozen(split, DATA, CONFIGS / "splits.lock.json")
+    load_dotenv()  # OLLAMA_BASE_URL from .env, if set
+    system = load_systems()[args.system]
+    items = load_frozen(args.split, DATA, CONFIGS / "splits.lock.json")
 
     tag = args.system
     if args.limit:
@@ -60,45 +56,33 @@ def main() -> int:
         out_dir = ROOT / out_dir
 
     print(
-        f"{args.system}: {system.model}"
-        + (f", effort {system.effort}" if system.effort else "")
-        + f" on {split} ({len(items)} items) -> {out_dir}"
+        f"{args.system}: {system.model}, thinking {'on' if system.think else 'off'}, "
+        f"on {args.split} ({len(items)} items), {args.workers} worker(s) -> {out_dir}"
     )
-
-    if system.provider == "anthropic" and not (args.submit or args.resume_batch):
-        in_tok, cap = paid_cost_cap(system, items, batch=args.mode == "batch")
-        print(
-            f"[dry run] ~{in_tok} input tokens; cost cap ${cap:.2f} if every reply used all "
-            f"{system.max_tokens} tokens ({args.mode} prices). Nothing was sent. "
-            f"Re-run with --submit after the user's OK."
+    try:
+        rec = run_system(
+            system,
+            items,
+            out_dir=out_dir,
+            dataset_name="router-pool",
+            split=args.split,
+            run_tag=tag,
+            hardware=args.hardware,
+            workers=args.workers,
+            stop_at=args.stop_at,
+            notes="smoke check, not a result" if args.limit else "",
         )
-        return 0
-
-    rec = run_system(
-        system,
-        items,
-        out_dir=out_dir,
-        dataset_name="router-pool",
-        split=split,
-        mode=args.mode,
-        run_tag=tag,
-        resume_state=Path(args.resume_batch) if args.resume_batch else None,
-        poll_s=args.poll_s,
-        hardware=args.hardware,
-        notes="smoke check, not a result" if args.limit else "",
-    )
+    except Incomplete as e:
+        print(f"{args.system}: {e}")
+        return EXIT_STOPPED
     m = rec["metrics"]
     print(
         f"{rec['run_id']}: acc {m['n_correct']}/{m['n']} {m['accuracy_by_source']}, "
-        f"no-answer {m['no_answer_rate']:.3f}, errors {m['n_errors']}, refusals "
-        f"{m['n_refusals']}, max-token stops {m['n_max_tokens_stops']}, "
-        f"cost ${rec['cost_usd']:.2f}, {rec['duration_s'] / 3600:.2f} h, {rec['hardware']}"
+        f"no-answer {m['no_answer_rate']:.3f}, errors {m['n_errors']}, "
+        f"length stops {m['n_max_tokens_stops']}, mean output tokens "
+        f"{m['tokens']['output_tokens'].get('mean', 0):.0f}, "
+        f"{rec['duration_s'] / 3600:.2f} h this session, {rec['hardware']}"
     )
-    if m["n_errors"]:
-        print(
-            "Some requests errored (see the per-item file). Before M3, resubmit those items "
-            "and record it in the Progress log."
-        )
     return 0
 
 

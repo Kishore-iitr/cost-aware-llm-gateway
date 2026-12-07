@@ -1,23 +1,25 @@
-# 02 · Cost-aware LLM gateway: routing across models *and* reasoning effort
+# 02 · Cost-aware LLM gateway: routing across model size *and* reasoning (thinking on/off)
+
+> **Changed 2026-12-07 (your decision: nothing paid).** The tiers were Claude Haiku 5.5 low/high and Claude Opus 5.5. They are now four free local Qwen3 tiers, and cost is compute (GPU-seconds) instead of dollars. Everything else (routing, oracle, escalation, quality knob, cache) is unchanged.
 
 ## Summary
 
-An OpenAI-compatible gateway that picks, for every request, the cheapest **(model, reasoning-effort)** tier likely to answer correctly. There are four tiers: a free local 4-bit model on the laptop GPU, Claude Haiku 5.5 at low and at high effort, and Claude Opus 5.5.
+An OpenAI-compatible gateway that picks, for every request, the cheapest **(model size, thinking on/off)** tier likely to answer correctly. There are four tiers, all free and local (Ollama, 4-bit): Qwen3-1.7B and Qwen3-4B, each with thinking off and on. All four run on the laptop's 4 GB GPU.
 
 What makes it more than a basic router:
 
-1. **Four tiers, including effort levels.** Most routers pick between two models. This one also routes over *how hard a model thinks*, which is a real lever on current models.
-2. **An oracle upper bound.** For every test prompt we know the cheapest tier that gets it right, so the result reads "the router captures X% of the savings that are possible at all", not just "it saved money".
-3. **A free second check for the local tier.** When the router picks the local model, the gateway samples it 3 times. If the answers disagree, the request escalates to a paid tier. This uses only local GPU time.
-4. **One quality knob.** An `x-quality` header (0–1) moves the gateway along the cost-quality curve. The demo shows cost and accuracy changing live as you drag a slider.
+1. **Four tiers, including reasoning levels.** Most routers pick between two models. This one also routes over *whether the model thinks first*, which is the biggest compute lever on current reasoning models (thinking replies are many times longer).
+2. **An oracle upper bound.** For every test prompt we know the cheapest tier that gets it right, so the result reads "the router captures X% of the savings that are possible at all", not just "it saved compute".
+3. **A cheap second check for the thinking-off tiers.** When the router picks a thinking-off tier, the gateway samples it 3 times. If the answers disagree, the request escalates to Qwen3-4B with thinking on.
+4. **One quality knob.** An `x-quality` header (0–1) moves the gateway along the cost-quality curve. The demo shows compute and accuracy changing live as you drag a slider.
 5. **A semantic cache tested against adversarial near-duplicates.** The same question with changed numbers must *not* hit the cache.
 
-Headline: *"matches Claude Opus 5.5 accuracy at X% of its cost, and captures Y% of the oracle's possible savings."*
+Headline: *"matches Qwen3-4B-thinking accuracy at X% of its GPU time, and captures Y% of the oracle's possible savings."*
 
 ## Why this gets you hired
 
-- LLM cost is a top concern for every company running LLMs. A gateway with routing, caching, measured savings and an explicit quality/cost knob is exactly what platform teams build.
-- Shows backend engineering (FastAPI, async, OpenAI-compatible API), applied ML (calibrated per-tier classifiers, decision rules), and rigorous evaluation (oracle bound, cost-matched baselines, the "just lower the effort" baseline).
+- LLM serving cost is a top concern for every company running LLMs. A gateway with routing, caching, measured savings and an explicit quality/cost knob is exactly what platform teams build. Compute-based cost is what self-hosting teams actually pay for.
+- Shows backend engineering (FastAPI, async, OpenAI-compatible API), applied ML (calibrated per-tier classifiers, decision rules), and rigorous evaluation (oracle bound, cost-matched baselines, the "just turn thinking off" baseline).
 
 ## What you build
 
@@ -26,24 +28,25 @@ client (OpenAI SDK) ──> FastAPI /v1/chat/completions   [header x-quality: 0.
    1. semantic cache: bge-small embedding → nearest stored prompt; cosine ≥ τ_cache → cached answer
    2. router: embedding → per-tier logistic regression → p_k = P(tier k answers correctly)
               choose k maximizing  p_k − λ·cost_k,   λ = f(x-quality)  (mapping fitted on val)
-   3. tiers:  T0 local Qwen3-4B Q4_K_M (Ollama, thinking off)       $0
-              T1 claude-haiku-5-5, effort low
-              T2 claude-haiku-5-5, effort high
-              T3 claude-opus-5-5,  effort medium (its default)
-   4. if T0 chosen: sample 3 local answers; disagreement → escalate to the best paid tier
-   5. store in cache; log tier, escalation, tokens, cost, latency
-response headers: x-cache, x-tier, x-escalated, x-cost-usd, x-latency-ms
+   3. tiers (Ollama, Q4_K_M, all on the laptop GPU):
+              qwen1.7b        Qwen3-1.7B, thinking off
+              qwen4b          Qwen3-4B,   thinking off
+              qwen1.7b-think  Qwen3-1.7B, thinking on
+              qwen4b-think    Qwen3-4B,   thinking on   (quality reference)
+   4. if a thinking-off tier is chosen: sample 3 answers; disagreement → escalate to qwen4b-think
+   5. store in cache; log tier, escalation, tokens, GPU-seconds, latency
+response headers: x-cache, x-tier, x-escalated, x-gpu-seconds, x-latency-ms
 ```
 
 ## Systems compared (500-prompt frozen test set)
 
 | ID | System | Role |
 |---|---|---|
-| T0 … T3 | Each tier alone | Single-model baselines (T3 = quality reference) |
-| B-opus-low | `claude-opus-5-5` at **low** effort, alone | The simplest cost cut a team would try first. The router must beat it to be worth building. |
+| each tier | Each tier alone | Single-model baselines (`qwen4b-think` = quality reference) |
+| B-nothink | = tier `qwen4b` alone (Qwen3-4B, thinking off for everything) | The simplest cost cut a team would try first. The router must beat it to be worth building. |
 | B-random | Random tier choice, matched to the router's cost | Shows the router learned something |
 | **R** | Learned router, λ swept → a curve; operating point chosen on val | Main result |
-| R+E | R + local 3-sample escalation | Improvement 2 |
+| R+E | R + 3-sample escalation | Improvement 2 |
 | R+E+C | R+E + semantic cache, on the traffic replay | Full gateway |
 | ORACLE | Cheapest tier that is correct, per prompt (uses test labels) | Upper bound, for the "share of possible savings" metric only |
 
@@ -51,77 +54,75 @@ response headers: x-cache, x-tier, x-escalated, x-cost-usd, x-latency-ms
 
 | Metric | Definition |
 |---|---|
-| **Accuracy** | Auto-graded: final-number match (GSM8K, MATH-500), letter match (MMLU-Pro) |
-| **Cost per 1k requests** | Logged usage × price, **including thinking tokens**; T0 = $0 marginal |
-| **Cost to match T3** | Lowest cost on the router curve with accuracy ≥ T3's (headline) |
-| **Oracle savings captured** | At T3-level accuracy: (T3 cost − router cost) ÷ (T3 cost − oracle cost) |
+| **Accuracy** | Auto-graded: final-number match (GSM8K), final answer equivalence (MATH-500), letter match (MMLU-Pro) |
+| **Cost per request** | **GPU-seconds on the serving GPU** (laptop RTX 3050 4 GB): input tokens × prefill s/token + output tokens (thinking included) × decode s/token, with each tier's two rates measured sequentially on the laptop (`configs/speed.yaml`). Token counts come from the labeling runs. Reported per 1k requests. |
+| **Cost to match qwen4b-think** | Lowest cost on the router curve with accuracy ≥ qwen4b-think's (headline) |
+| **Oracle savings captured** | At qwen4b-think-level accuracy: (its cost − router cost) ÷ (its cost − oracle cost) |
 | Tier mix | % of requests per tier at the chosen operating point |
 | Router quality | Per-tier AUROC and calibration (Brier score) on test |
-| Escalation precision / recall | Of escalated local answers, % that were actually wrong; of wrong local answers, % caught |
-| Latency | p50/p95 end-to-end per tier; gateway overhead (cache + router) in ms |
+| Escalation precision / recall | Of escalated answers, % that were actually wrong; of wrong thinking-off answers, % caught |
+| Latency | p50/p95 end-to-end per tier on the laptop; gateway overhead (cache + router) in ms |
 | Cache hit rate / **false-hit rate** | On the replay; false hit = cached answer is wrong for the new question |
-| Quality-knob range | Cost per 1k and accuracy at x-quality = 0, 0.5, 1 |
+| Quality-knob range | GPU-seconds per 1k and accuracy at x-quality = 0, 0.5, 1 |
 
 ## Data
 
 - **Prompt pool (1,500, stratified):** GSM8K test (400, `openai/gsm8k`), MATH-500 (all 500, `HuggingFaceH4/MATH-500`), MMLU-Pro (600 sampled across subjects, `TIGER-Lab/MMLU-Pro`). This gives a real spread from easy to hard.
 - **Splits by source item id:** 800 train / 200 val / **500 test (frozen)**. All choices (λ mapping, τ_cache, operating point) are made on val.
-- **Labels:** run all four tiers on all 1,500 prompts.
-  - T0 runs locally (overnight on the RTX 3050).
-  - Paid tiers use the **Message Batches API**, which is 50% cheaper and fine because labeling isn't latency-sensitive.
-  - Run B-opus-low on the test set only.
+- **Labels:** run all four tiers on all 1,500 prompts, on Kaggle's free T4 GPUs with the same Ollama version and model files as the laptop (`notebooks/kaggle_label_tiers.ipynb`). Runs are checkpointed and resume across Kaggle sessions.
+- **Speed calibration:** each tier's prefill and decode rates measured on the laptop, one request at a time, with nothing else on the GPU.
 - **Cache traffic replay (1,500 requests):** the 500 test prompts × 2 orderings, plus:
   - 250 exact repeats;
-  - 150 paraphrases (generated with `claude-haiku-5-5`, spot-checked);
+  - 150 paraphrases (generated locally with Qwen3-4B, spot-checked);
   - 100 **hard negatives**: the same problem with changed numbers or options, where the cached answer would be wrong.
 
 ## Stack
 
-FastAPI + uvicorn, httpx (async), Ollama (OpenAI-compatible at `http://localhost:11434/v1`), the `anthropic` SDK (Messages + Batches; load the `claude-api` skill before writing it), sentence-transformers (`BAAI/bge-small-en-v1.5`), scikit-learn, SQLite cache store, numpy, an async load script, matplotlib, Gradio (quality-slider demo), pytest.
+FastAPI + uvicorn, httpx (async), Ollama (native `/api/chat`), sentence-transformers (`BAAI/bge-small-en-v1.5`), scikit-learn, SQLite cache store, numpy, an async load script, matplotlib, Gradio (quality-slider demo), pytest. **Nothing paid:** no API keys, no paid compute.
 
 ## Compute and cost
 
-- Laptop only. If Qwen3-4B is too slow on 4 GB, use Qwen3-1.7B (or project 01's model later) and record the change.
-- **Pilot first:** run 30 prompts per paid tier, measure the real tokens (thinking included), and give the user a cost estimate for the full labeling before running it.
-- Rough expectation with batch pricing: Haiku tiers ≈ $1–3 in total; Opus 5.5 (medium) on 1,500 prompts ≈ $20–40; B-opus-low on 500 test prompts ≈ $3–6; serving demos and the replay ≈ $2–5. **Total ≈ $25–55.**
+- **$0.** Labels on Kaggle (free, ~30 GPU-h/week, 2×T4, 12 h sessions); gateway, speed calibration, latency and demo on the laptop.
+- The thinking tiers write long replies (budget 8,192 tokens, thinking included), so labeling them takes most of the Kaggle time and may need two sessions; the notebook resumes from the previous session's output.
+- Qwen3-4B does not fit fully in 4 GB VRAM with a long context, so `qwen4b-think` is slow on the laptop. That is a real serving cost and shows up in its measured GPU-seconds.
 
 ## Milestones
 
 | # | Milestone | Done when | Est. |
 |---|---|---|---|
-| M0 | Setup: uv project, git, layout from CLAUDE.md, Ollama model pulled, configs (tiers, prices) | `ollama run` works; tier config loads | 0.5 d |
-| M1 | Prompt pool, answer extractors + graders (unit-tested on 30 hand cases), splits frozen; **pilot 30 prompts per paid tier → cost estimate → user approval** | Splits hashed; pilot tokens logged; user OK in the Progress log | 2 d |
-| M2 | Label all tiers (T0 local; T1–T3 via Batches) + B-opus-low on test | One run JSON per tier with per-item JSONL | 2 d (+ run time) |
+| M0 | Setup: uv project, git, layout from CLAUDE.md, Ollama models pulled, tier configs | `ollama run` works; tier config loads | 0.5 d |
+| M1 | Prompt pool, answer extractors + graders (unit-tested on 30 hand cases), splits frozen | Splits hashed; graders tested | 2 d |
+| M2 | Label all four tiers on Kaggle; speed calibration on the laptop | One run JSON per tier with per-item JSONL; `configs/speed.yaml` | 2 d (+ run time) |
 | M3 | Per-tier router, λ sweep, B-random, oracle, frontier chart; choose the operating point on val | Frontier chart; R run JSON; oracle-savings metric | 2–3 d |
-| M4 | Gateway service: tiers, decision rule, x-quality mapping, local escalation (R+E), headers, usage logging, tests | `openai` client works through the gateway; R+E run JSON | 3 d |
+| M4 | Gateway service: tiers, decision rule, x-quality mapping, escalation (R+E), headers, usage logging, tests | `openai` client works through the gateway; R+E run JSON | 3 d |
 | M5 | Semantic cache + replay + τ_cache sweep on val (false-hit ≤ 1%) | R+E+C run JSON; hit/false-hit chart | 2 d |
 | M6 | Latency/load benchmark, Gradio quality-slider demo, README, charts | README "done" list checked | 2 d |
 
 ## Charts for the README
 
-1. **Accuracy vs. cost per 1k (log x-axis):** the router curve, the four tiers, B-opus-low, B-random and ORACLE as points, with the chosen operating point marked. This is the headline chart.
-2. Tier mix per dataset at the operating point (stacked bars: easy GSM8K mostly T0/T1, hard MATH mostly T2/T3).
-3. Escalation: local accuracy before and after the 3-sample check.
+1. **Accuracy vs. GPU-seconds per 1k (log x-axis):** the router curve, the four tiers, B-random and ORACLE as points, with the chosen operating point marked. This is the headline chart.
+2. Tier mix per dataset at the operating point (stacked bars: easy GSM8K mostly thinking-off tiers, hard MATH mostly thinking tiers).
+3. Escalation: thinking-off accuracy before and after the 3-sample check.
 4. Cache hit rate and false-hit rate vs. τ_cache.
 
 ## Resume bullets (filled in by `make_report.py`)
 
-- Built an OpenAI-compatible LLM gateway that routes each request across 4 model/reasoning-effort tiers (local 4-bit model, Claude Haiku 5.5 low/high effort, Claude Opus 5.5), matching Opus accuracy ({R_acc}% vs. {T3_acc}%) at {cost_pct_of_T3}% of its cost on a 500-prompt held-out benchmark.
-- The learned router captures {oracle_captured}% of the oracle's possible savings and beats cost-matched random routing by {delta_vs_random} pts and Opus-at-low-effort by {delta_vs_opus_low} pts at equal or lower cost; a free local self-consistency check catches {esc_recall}% of local-model errors.
-- Semantic cache serves {hit_rate}% of replayed traffic with a {false_hit}% false-hit rate on adversarial near-duplicates; gateway overhead p95 {overhead_p95} ms; one `x-quality` knob spans ${cost_q0}–${cost_q1} per 1k requests.
+- Built an OpenAI-compatible LLM gateway that routes each request across 4 local model-size/reasoning tiers (Qwen3-1.7B and 4B, thinking off/on), matching the strongest tier's accuracy ({R_acc}% vs. {top_acc}%) at {cost_pct_of_top}% of its GPU time on a 500-prompt held-out benchmark.
+- The learned router captures {oracle_captured}% of the oracle's possible savings and beats cost-matched random routing by {delta_vs_random} pts and the "thinking off for everything" baseline by {delta_vs_nothink} pts at equal or lower cost; a 3-sample self-consistency check catches {esc_recall}% of thinking-off errors.
+- Semantic cache serves {hit_rate}% of replayed traffic with a {false_hit}% false-hit rate on adversarial near-duplicates; gateway overhead p95 {overhead_p95} ms; one `x-quality` knob spans {gpu_s_q0}–{gpu_s_q1} GPU-seconds per 1k requests.
 
 ## Pitfalls
 
-- **Thinking tokens are output tokens.** Leaving them out makes the Haiku/Opus costs look far too low.
+- **Thinking tokens are compute.** Ollama's output token count includes thinking; leaving it out makes the thinking tiers look far too cheap.
 - **Leakage:** split by source item id. Paraphrases and hard negatives come only from test items and are used only in the replay.
 - **The oracle uses test labels.** It's an upper bound for reporting, never a decision rule.
 - **Grader bugs move every number.** Unit-test the extractors (`\boxed{}`, "The answer is …", lone letters, units).
-- API answers vary from run to run (sampling parameters can't be set). Label each tier once; note it in the README. Don't claim differences smaller than the CI.
-- Ollama warm-up: drop the first requests when measuring latency.
+- Sampling is random (temperature > 0, fixed seed), and a different GPU or parallel requests can change individual samples. Label each tier once; note it in the README. Don't claim differences smaller than the CI.
+- Speed rates come from the laptop with nothing else on the GPU; another job on the GPU (it is shared) makes every tier look slower. Ollama warm-up: drop the first requests when measuring.
 
 ## Out of scope
 
-Streaming responses, multi-tenant auth, Kubernetes, more than four tiers, online/bandit learning (a possible follow-up).
+Paid APIs and paid compute, streaming responses, multi-tenant auth, Kubernetes, more than four tiers, online/bandit learning (a possible follow-up).
 
 ## Progress log
 
@@ -220,3 +221,19 @@ _(Claude appends here at the end of each session.)_
 **You decided: no paid services in this project** (no Claude API calls, no paid compute). Spent so far: $0; nothing paid has been called. This removes T1–T3 (Claude Haiku 5.5 low/high, Claude Opus 5.5) and B-opus-low as specified, so the paid pilot, `estimate_cost.py` and the paid labeling are cancelled. The harness, frozen splits, graders, Kaggle notebook and the T0 labels (Qwen3-4B, thinking off) are unaffected and reused.
 
 **Proposed free redesign (waiting for your choice of models):** four tiers that all run locally on the laptop's 4 GB GPU, as a 2×2 of model size × reasoning, the same two axes as the original spec (model and effort): Qwen3-1.7B thinking off / on, Qwen3-4B thinking off (= current T0) / on. Labels on Kaggle T4 (free), live gateway on the laptop. "Cost" = measured GPU-seconds per request on a fixed GPU instead of dollars. Before any full labeling, a free 30-item pilot per new tier on Kaggle measures output length and time.
+
+### 2026-12-07 — switched to free local tiers (your OK)
+
+**Done**
+- **Spec rewritten** (sections above the log): tiers `qwen1.7b`, `qwen4b`, `qwen1.7b-think`, `qwen4b-think` (Qwen3 {1.7B, 4B} Q4_K_M × thinking {off, on}, Ollama 0.40.21); cost = GPU-seconds on the laptop (input tokens × prefill s/token + output tokens × decode s/token, per-tier rates measured on the laptop → `configs/speed.yaml`, M2); B-opus-low replaced by B-nothink = tier `qwen4b`; paraphrases for the replay from Qwen3-4B; resume bullets rewritten with placeholders.
+- **Config:** `configs/models.yaml` has the four tiers. Thinking tiers: Qwen3's thinking sampling (T 0.6, top_p 0.95, top_k 20, seed 0), `num_predict` 8,192 (thinking included), `num_ctx` 9,216. `qwen3:1.7b-q4_K_M` digest `8f68893c685c` (same file as the `qwen3:1.7b` already on the laptop; nothing downloaded).
+- **Paid code removed:** Claude client, Batches/live paths, `pricing.py` + `pricing.yaml`, `estimate_cost.py` + `results/pilot/cost_estimate.md`, the `anthropic` dependency (lockfile updated), `ANTHROPIC_API_KEY` in `.env.example`. `tiers.py` accepts only Ollama tiers.
+- **Harness:** thinking replies keep only the answer as `text`; Ollama's output token count includes thinking (it can't be split), so `thinking_tokens` is null for thinking tiers and the thinking length is kept as `meta.thinking_chars`. A reply cut off while thinking = no answer (wrong). `label_tier.py --workers N` (parallel requests to one Ollama server) and `--stop-at <unix time>` (exit code 3, resumable) for Kaggle's 12 h sessions; run JSON records `workers` and `items_from_earlier_sessions`. 118 tests pass (new fake-Ollama tests: thinking usage, cut-off reply, parallel checkpoint order, time-limit stop + resume, error retry). Ruff clean.
+- **Renamed** run `20261207-081635_T0` → `20261207-081635_qwen4b` (same model and settings, checked against the config; `renamed_from` in the run JSON). Pilots keep their old `T0` names.
+- **Smoke (laptop, 3 items each, not results):** all four tiers 3/3, 0 errors, 0 length stops. Mean output tokens: qwen1.7b 215, qwen1.7b-think 1,210, qwen4b 121, qwen4b-think 1,034. On the 4 GB GPU, qwen4b-think loads 47% on CPU at 9,216 context (qwen4b: 36% at 4,096); the 1.7B tiers run 100% on GPU.
+- **Kaggle notebook** `notebooks/kaggle_label_tiers.ipynb` (replaces `kaggle_label_t0.ipynb`): clones the repo, one Ollama server per T4 with 4 parallel requests; GPU 0 labels `qwen1.7b` then `qwen1.7b-think`, GPU 1 labels `qwen4b-think`; stops starting items after 11 h; a second session resumes from the first one's output (attach it as input); outputs `tier_labels.zip`. Not yet run on Kaggle. Parallel requests can change individual samples compared with one-at-a-time runs (recorded as `workers`).
+
+**Next steps**
+1. Push to GitHub (the notebook clones it), then you run the notebook on Kaggle (GPU T4 x2, Internet on) and send `tier_labels.zip`; a second session may be needed for the thinking tiers.
+2. Speed calibration on the laptop (GPU free): prefill/decode s/token per tier → `configs/speed.yaml`.
+3. M3: router, λ sweep, B-random, oracle, frontier chart.

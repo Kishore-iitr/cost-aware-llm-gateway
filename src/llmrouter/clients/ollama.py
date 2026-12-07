@@ -1,7 +1,12 @@
-"""T0: local model through Ollama's native /api/chat.
+"""Every tier: a local model through Ollama's native /api/chat.
 
-The native API (not the /v1 OpenAI-compatible path) is used because it takes `think: false`,
+The native API (not the /v1 OpenAI-compatible path) is used because it takes `think`,
 `num_ctx` and `top_k` per request and returns exact token counts and timings.
+
+With `think: true` the reply has a separate `thinking` field; only `content` (the answer) is
+graded and stored. Ollama's `eval_count` covers thinking + answer and does not split them, so
+`thinking_tokens` is None for thinking tiers (unknown), 0 for thinking-off tiers, and the
+thinking length is kept as a character count in `meta`.
 """
 
 from __future__ import annotations
@@ -54,8 +59,8 @@ class OllamaTier:
         msg = data.get("message") or {}
         usage = {
             "input_tokens": int(data.get("prompt_eval_count") or 0),
-            "output_tokens": int(data.get("eval_count") or 0),
-            "thinking_tokens": 0,
+            "output_tokens": int(data.get("eval_count") or 0),  # thinking included
+            "thinking_tokens": None if self.tier.think else 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
         }
@@ -65,9 +70,13 @@ class OllamaTier:
             "prompt_eval_s": (data.get("prompt_eval_duration") or 0) * ns,
             "eval_s": (data.get("eval_duration") or 0) * ns,
         }
-        if msg.get("thinking"):
+        thinking = msg.get("thinking") or ""
+        if self.tier.think:
+            meta["thinking_chars"] = len(thinking)
+        elif thinking:
             meta["thinking_present"] = True  # should not happen with think=false
-        return Completion(msg.get("content"), data.get("done_reason"), usage, latency, meta=meta)
+        content = msg.get("content") or None  # cut off while thinking -> no answer
+        return Completion(content, data.get("done_reason"), usage, latency, meta=meta)
 
     def version(self) -> str | None:
         try:

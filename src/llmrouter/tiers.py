@@ -1,4 +1,4 @@
-"""Tier and baseline definitions from configs/models.yaml."""
+"""Tier definitions from configs/models.yaml (all local Ollama models)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,10 @@ from . import load_yaml
 @dataclass(frozen=True)
 class Tier:
     id: str
-    provider: str  # "ollama" | "anthropic"
+    provider: str  # "ollama"
     model: str
-    effort: str | None = None  # Claude only
-    max_tokens: int | None = None  # Claude only
-    think: bool | None = None  # Ollama only
-    options: dict = field(default_factory=dict)  # Ollama only
+    think: bool = False
+    options: dict = field(default_factory=dict)
     ollama_digest: str | None = None
 
     def to_dict(self) -> dict:
@@ -29,10 +27,10 @@ def load_systems(path: str = "models.yaml") -> dict[str, Tier]:
         for sid, spec in (cfg.get(group) or {}).items():
             out[sid] = Tier(id=sid, **spec)
     for t in out.values():
-        if t.provider == "anthropic" and (t.effort is None or t.max_tokens is None):
-            raise ValueError(f"{t.id}: Claude tiers need effort and max_tokens")
-        if t.provider not in ("ollama", "anthropic"):
-            raise ValueError(f"{t.id}: unknown provider {t.provider}")
+        if t.provider != "ollama":
+            raise ValueError(f"{t.id}: only local Ollama tiers are supported (nothing paid)")
+        if t.think and t.options.get("num_predict", 0) >= t.options.get("num_ctx", 0):
+            raise ValueError(f"{t.id}: num_ctx must hold the prompt plus num_predict")
     return out
 
 
