@@ -42,6 +42,20 @@ def test_grade_gsm8k(text, gold, correct):
         (r"\frac{1}{\sqrt{3}}", r"\frac{\sqrt{3}}{3}", True),
         (r"1+\sqrt{19}, 1-\sqrt{19}", r"1 \pm \sqrt{19}", True),
         ("40", "4", False),
+        # ordinal suffixes (math-verify reads 12^{th} as a power)
+        (r"12^{\text{th}} \text{ grade}", "12", True),  # math500-test/prealgebra/1865
+        (r"12^{th} grade", "12", True),
+        (r"12^\text{th}", "12", True),
+        (r"12^{\mathrm{th}}", "12", True),
+        ("12th", "12", True),
+        (r"13^{\text{th}} \text{ grade}", "12", False),
+        ("12^2", "12", False),
+        # gold is one option letter: grade the single option letter in the reply
+        (r"\text{(E) Hyperbola}", r"\text{(E)}", True),  # math500-test/precalculus/452
+        ("(E)", r"\text{(E)}", True),
+        (r"(A) Line", r"\text{(E)}", False),
+        (r"(E) or (C)", r"\text{(E)}", False),  # two options named: not an answer
+        (r"\text{Hyperbola}", r"\text{(E)}", False),  # option text without its letter
     ],
 )
 def test_grade_math500(pred, gold, correct):
