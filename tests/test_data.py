@@ -11,11 +11,13 @@ from llmrouter.data import (
     gsm8k_gold,
     interleave_assign,
     items_sha256,
+    load_frozen,
     make_splits,
     mmlu_pro_item,
     read_jsonl,
     sample_equal_per_stratum,
     split_quotas,
+    write_jsonl,
 )
 
 
@@ -83,6 +85,24 @@ def test_sample_equal_per_stratum():
     picked = sample_equal_per_stratum(pool, 100, seed=3)
     counts = Counter(it["stratum"] for it in picked)
     assert len(picked) == 100 and set(counts.values()) <= {7, 8}
+
+
+def test_load_frozen_checks_hashes(tmp_path):
+    split_items = make_splits(fake_pool(), {"train": 800, "val": 200, "test": 500}, seed=1)
+    for name, items in split_items.items():
+        write_jsonl(tmp_path / "splits" / f"{name}.jsonl", items)
+    pool = [it for v in split_items.values() for it in v]
+    lock = {"sha256": {k: items_sha256(v) for k, v in split_items.items()}}
+    lock["sha256"]["pool"] = items_sha256(pool)
+    (tmp_path / "lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    assert len(load_frozen("pool", tmp_path, tmp_path / "lock.json")) == 1500
+    assert len(load_frozen("test", tmp_path, tmp_path / "lock.json")) == 500
+    tampered = split_items["val"][:-1] + [{**split_items["val"][-1], "gold": "changed"}]
+    write_jsonl(tmp_path / "splits" / "val.jsonl", tampered)
+    with pytest.raises(ValueError):
+        load_frozen("val", tmp_path, tmp_path / "lock.json")
+    with pytest.raises(ValueError):
+        load_frozen("pool", tmp_path, tmp_path / "lock.json")
 
 
 LOCK = CONFIGS / "splits.lock.json"

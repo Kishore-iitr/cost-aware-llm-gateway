@@ -180,3 +180,20 @@ def read_jsonl(path: Path) -> list[dict]:
 
 def file_sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def load_frozen(split: str, data_dir: Path, lock_path: Path) -> list[dict]:
+    """Items of a frozen split ('train', 'val', 'test') or the whole 'pool', after checking
+    their sha256 against the committed lock. Raises if the data does not match."""
+    lock = json.loads(Path(lock_path).read_text(encoding="utf-8"))
+    names = ["train", "val", "test"] if split == "pool" else [split]
+    items = []
+    for name in names:
+        part = read_jsonl(Path(data_dir) / "splits" / f"{name}.jsonl")
+        if items_sha256(part) != lock["sha256"][name]:
+            raise ValueError(f"data/splits/{name}.jsonl does not match the frozen lock")
+        items += part
+    items.sort(key=lambda it: it["id"])
+    if split == "pool" and items_sha256(items) != lock["sha256"]["pool"]:
+        raise ValueError("pool does not match the frozen lock")
+    return items

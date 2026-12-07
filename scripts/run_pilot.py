@@ -19,9 +19,7 @@ from dotenv import load_dotenv
 
 from llmrouter import DATA, RESULTS
 from llmrouter.data import hash_key, read_jsonl
-from llmrouter.label import run_system
-from llmrouter.pricing import pricing
-from llmrouter.prompts import render
+from llmrouter.label import paid_cost_cap, run_system
 from llmrouter.tiers import load_systems
 
 PILOT_DIR = RESULTS / "pilot"
@@ -49,15 +47,6 @@ def pilot_items(per_source: int = 10) -> list[dict]:
     return out
 
 
-def cost_cap(system, items, batch: bool) -> tuple[int, float]:
-    """Upper bound: every response uses all max_tokens. Input tokens ~ chars/3 (rough)."""
-    p = pricing()["models"][system.model]
-    disc = pricing()["batch_discount"] if batch else 1.0
-    in_tok = sum(len(render(it)) // 3 for it in items)
-    cap = (in_tok * p["input"] + len(items) * system.max_tokens * p["output"]) / 1e6 * disc
-    return in_tok, cap
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--systems", default="T0", help="comma list from configs/models.yaml")
@@ -78,7 +67,7 @@ def main() -> int:
     for sid in wanted:
         system = systems[sid]
         if system.provider == "anthropic" and not args.submit:
-            in_tok, cap = cost_cap(system, items, batch=args.mode == "batch")
+            in_tok, cap = paid_cost_cap(system, items, batch=args.mode == "batch")
             total_cap += cap
             print(
                 f"[dry run] {sid}: {system.model} effort={system.effort} "

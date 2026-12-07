@@ -32,6 +32,7 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["notebooks"]  # thin Kaggle runners with IPython magics
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]

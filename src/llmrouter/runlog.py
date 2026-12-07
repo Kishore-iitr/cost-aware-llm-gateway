@@ -36,6 +36,10 @@ def git_sha(root: Path) -> str:
         ).stdout.strip()
         return sha + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
+        # A source zip made by `git archive` (Kaggle dataset upload) carries its commit here.
+        marker = Path(root) / "SOURCE_COMMIT"
+        if marker.exists():
+            return marker.read_text(encoding="utf-8").strip()[:12] + "-zip"
         return "unknown"
 
 

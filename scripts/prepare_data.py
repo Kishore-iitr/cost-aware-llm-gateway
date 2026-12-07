@@ -103,11 +103,18 @@ def main() -> int:
             print(f"  {k:5s} {hashes[k][:16]}  lock {old['sha256'].get(k, '')[:16]}")
         return 0 if ok else 1
 
+    write_lock = True
     if LOCK.exists() and not args.force:
         old = json.loads(LOCK.read_text(encoding="utf-8"))
-        if old["sha256"]["test"] != hashes["test"]:
-            print("Refusing to overwrite the frozen test set (hash differs). Use --force.")
+        if old["sha256"] != hashes or old["ids"] != lock["ids"]:
+            print(
+                "Refusing: the rebuilt pool/splits differ from the frozen lock "
+                "(configs/splits.lock.json). Nothing was written. Use --force to re-freeze."
+            )
+            for k in hashes:
+                print(f"  {k:5s} {hashes[k][:16]}  lock {old['sha256'].get(k, '')[:16]}")
             return 1
+        write_lock = False  # data matches the lock: write the data files, keep the lock as is
 
     for k, p in paths.items():
         sha = write_jsonl(p, pool if k == "pool" else splits[k])
@@ -116,10 +123,13 @@ def main() -> int:
             f"wrote {p.relative_to(DATA.parent)}  n={len(pool if k == 'pool' else splits[k])}"
             f"  sha256={sha[:16]}"
         )
-    LOCK.write_text(
-        json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
-    )
-    print(f"wrote {LOCK.relative_to(CONFIGS.parent)}")
+    if write_lock:
+        LOCK.write_text(
+            json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
+        )
+        print(f"wrote {LOCK.relative_to(CONFIGS.parent)}")
+    else:
+        print(f"matches {LOCK.relative_to(CONFIGS.parent)} (lock unchanged)")
     print(json.dumps(lock["counts"], indent=1))
     return 0
 

@@ -7,6 +7,7 @@ same prompt, extractor, grader and run-record format.
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,7 @@ from . import DATA, ROOT
 from .clients import Completion
 from .data import items_sha256
 from .grade import grade_item
-from .pricing import add_usage, cost_usd
+from .pricing import add_usage, cost_usd, pricing
 from .prompts import messages, template_info
 from .runlog import (
     git_sha,
@@ -33,6 +34,39 @@ from .runlog import (
 from .tiers import Tier
 
 BATCH_STATE_DIR = DATA / "batches"
+
+
+def _rel(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        return str(path)
+
+
+def gpu_name() -> str | None:
+    """Name of the first NVIDIA GPU (e.g. 'Tesla T4'), for the run record."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=20,
+        ).stdout.strip()
+        return out.splitlines()[0].strip() if out else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def paid_cost_cap(system: Tier, items: list[dict], batch: bool) -> tuple[int, float]:
+    """Upper bound for a paid run: every reply uses all max_tokens; input ~ chars/3 (rough)."""
+    from .prompts import render
+
+    p = pricing()["models"][system.model]
+    disc = pricing()["batch_discount"] if batch else 1.0
+    in_tok = sum(len(render(it)) // 3 for it in items)
+    cap = (in_tok * p["input"] + len(items) * system.max_tokens * p["output"]) / 1e6 * disc
+    return in_tok, cap
 
 
 def _pct(xs: list[float], q: float) -> float | None:
@@ -183,6 +217,7 @@ def run_system(
     live_workers: int = 4,
     poll_s: float = 30.0,
     extra_config: dict | None = None,
+    hardware: str | None = None,
 ) -> dict:
     run_id = make_run_id(run_tag or system.id)
     started, t0 = utc_now(), time.perf_counter()
@@ -208,7 +243,14 @@ def run_system(
         config["mode"] = "local"
         partial = DATA / "partial" / f"{run_tag or system.id}_{split}.jsonl"
         rows = _run_local(client, items, partial, system.model)
-        hardware = "RTX 3050 Laptop 4GB (Ollama)"
+        errored = [r["id"] for r in rows if r.get("error")]
+        if errored:
+            raise RuntimeError(
+                f"{len(errored)} items errored (first: {errored[0]}: "
+                f"{next(r['error'] for r in rows if r.get('error'))}). Progress is kept in "
+                f"{partial}; re-run the same command to retry them. No run JSON was written."
+            )
+        hardware = hardware or f"{gpu_name() or 'unknown GPU'} (Ollama)"
     else:
         from .clients.claude import ClaudeTier
 
@@ -219,7 +261,7 @@ def run_system(
             rows = _run_live(client, items, system.model, live_workers)
         else:
             raise ValueError(mode)
-        hardware = "API"
+        hardware = hardware or "API"
 
     usage: dict = {}
     for r in rows:
@@ -240,7 +282,7 @@ def run_system(
             "sha256": items_sha256(items),
         },
         "metrics": metrics,
-        "per_item_file": str(per_item.relative_to(ROOT)).replace("\\", "/"),
+        "per_item_file": _rel(per_item),
         "usage": usage,
         "cost_usd": metrics["cost_usd"],
         "batch": batch_info,
