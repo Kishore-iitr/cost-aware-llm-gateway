@@ -184,6 +184,6 @@ _(Claude appends here at the end of each session.)_
 - **Fixes:** `prepare_data.py` now refuses to write anything if the rebuilt pool or any split differs from the lock (`--force` to re-freeze) and never rewrites a matching lock; run files outside the repo get correct relative paths. 104 tests pass, ruff clean.
 
 **Next steps**
-1. You: run the notebook on Kaggle (zip as a private dataset → attach → GPU T4 + Internet on → Save & Run All), download `t0_labels.zip`, unzip it into the repo root. Then Claude checks the run (n = 1,500, 0 errors, dataset sha256 = pool lock, model digest) and commits it.
+1. You: run the notebook on Kaggle (it clones the public repo https://github.com/Kishore-iitr/cost-aware-llm-gateway, the `origin` of this repo; GPU T4 + Internet on → Save & Run All), download `t0_labels.zip`, unzip it into the repo root. Then Claude checks the run (n = 1,500, 0 errors, dataset sha256 = pool lock, model digest) and commits it.
 2. You: Claude credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the paid pilot (cap $9.86, rough guess about $1).
 3. `run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `estimate_cost.py` → full-labeling estimate → your approval → `label_tier.py --system T1 --submit` (then T2, T3, B-opus-low).
