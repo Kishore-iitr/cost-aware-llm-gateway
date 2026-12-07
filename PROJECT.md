@@ -214,3 +214,9 @@ _(Claude appends here at the end of each session.)_
 **Next steps**
 1. You: Claude credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the paid pilot (cap $9.86, rough guess about $1).
 2. `run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `estimate_cost.py` → full-labeling estimate → your approval → `label_tier.py --system T1 --submit` (then T2, T3, B-opus-low).
+
+### 2026-12-07 — decision: nothing paid
+
+**You decided: no paid services in this project** (no Claude API calls, no paid compute). Spent so far: $0; nothing paid has been called. This removes T1–T3 (Claude Haiku 5.5 low/high, Claude Opus 5.5) and B-opus-low as specified, so the paid pilot, `estimate_cost.py` and the paid labeling are cancelled. The harness, frozen splits, graders, Kaggle notebook and the T0 labels (Qwen3-4B, thinking off) are unaffected and reused.
+
+**Proposed free redesign (waiting for your choice of models):** four tiers that all run locally on the laptop's 4 GB GPU, as a 2×2 of model size × reasoning, the same two axes as the original spec (model and effort): Qwen3-1.7B thinking off / on, Qwen3-4B thinking off (= current T0) / on. Labels on Kaggle T4 (free), live gateway on the laptop. "Cost" = measured GPU-seconds per request on a fixed GPU instead of dollars. Before any full labeling, a free 30-item pilot per new tier on Kaggle measures output length and time.
