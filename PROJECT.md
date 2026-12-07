@@ -172,3 +172,18 @@ _(Claude appends here at the end of each session.)_
 1. You: credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the pilot.
 2. `uv run scripts/run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `uv run scripts/estimate_cost.py` → report the full-labeling estimate and wait for approval.
 3. M2: `scripts/label_tier.py` (wraps `label.run_system` for the 1,500 pool items) + a Kaggle notebook for T0 if you want to use Kaggle.
+
+### 2026-12-07 — session 1 (cont.): M2 labeling script + Kaggle T0 notebook built; nothing labeled yet
+
+**Done** (commit `bd4117e`)
+- **`scripts/label_tier.py`** (M2): labels one system on a frozen split through the same `label.run_system` harness as the pilot. Defaults: T0–T3 on the 1,500-item pool, baselines (B-opus-low) on test. It loads splits with the new `data.load_frozen`, which checks every file's sha256 against `configs/splits.lock.json` and refuses on any mismatch. Paid systems only print a plan and cost cap unless `--submit` (or `--resume-batch <state file>` after an interrupted batch). `--limit N` makes a smoke run in `results/smoke/` (gitignored), never in `results/runs/`.
+- **Paid-labeling dry runs (caps, not estimates: every reply at 16,000 tokens, batch prices):** T1 $6.01, T2 $6.01, T3 $240.53, B-opus-low $80.17. The real estimate comes from the paid pilot.
+- **Smoke:** `label_tier.py --system T0 --limit 3` on the laptop: 3/3 rows written, `hardware` recorded as the GPU name from `nvidia-smi`. A smoke run, not a result.
+- **`notebooks/kaggle_label_t0.ipynb`:** thin T4 runner. It gets the code (GitHub `REPO_URL`, or the source zip attached as a Kaggle dataset), runs `uv sync --frozen` (same lockfile, Python 3.12), installs Ollama **0.40.21** (the laptop's version), pulls `qwen3:4b-q4_K_M` (the client refuses any other digest than `2bfd38a7daaf`), rebuilds the data (`prepare_data.py` refuses if anything differs from the lock), runs pytest, repeats the 30-item T0 pilot as a check, labels all 1,500 pool items (checkpointed after every item, 3 attempts), and zips only the files written in that session into `t0_labels.zip`.
+- **Source zip for Kaggle:** `data/kaggle/02-llm-router-src.zip` (gitignored), made with `git archive` from `bd4117e` with LF line endings plus a `SOURCE_COMMIT` file; `runlog.git_sha` reads that file when there's no `.git`, so the Kaggle run JSON records `bd4117edeedc-zip`. The notebook's code-discovery step was simulated locally on the zip; **the notebook itself has not run on Kaggle yet.**
+- **Fixes:** `prepare_data.py` now refuses to write anything if the rebuilt pool or any split differs from the lock (`--force` to re-freeze) and never rewrites a matching lock; run files outside the repo get correct relative paths. 104 tests pass, ruff clean.
+
+**Next steps**
+1. You: run the notebook on Kaggle (zip as a private dataset → attach → GPU T4 + Internet on → Save & Run All), download `t0_labels.zip`, unzip it into the repo root. Then Claude checks the run (n = 1,500, 0 errors, dataset sha256 = pool lock, model digest) and commits it.
+2. You: Claude credentials (`ant auth login`, or `ANTHROPIC_API_KEY=` in `02-llm-router\.env`) + OK for the paid pilot (cap $9.86, rough guess about $1).
+3. `run_pilot.py --systems T1,T2,T3,B-opus-low --submit` → `estimate_cost.py` → full-labeling estimate → your approval → `label_tier.py --system T1 --submit` (then T2, T3, B-opus-low).
