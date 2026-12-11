@@ -146,6 +146,11 @@ def make_row(item: dict, comp: Completion) -> dict:
     }
 
 
+def partial_path(tag: str, split: str) -> Path:
+    """Checkpoint file of a labeling run (append-only JSONL)."""
+    return DATA / "partial" / f"{tag}_{split}.jsonl"
+
+
 def _load_done(partial: Path) -> dict[str, dict]:
     done = {}
     if partial.exists():
@@ -234,7 +239,7 @@ def run_system(
             f"installed {system.model} digest {config['ollama']['installed_digest']} != "
             f"config {system.ollama_digest}"
         )
-    partial = DATA / "partial" / f"{run_tag or system.id}_{split}.jsonl"
+    partial = partial_path(run_tag or system.id, split)
     n_resumed = len(_load_done(partial))  # done in earlier sessions (not in duration_s)
     rows = _run_local(client, items, partial, workers=workers, stop_at=stop_at)
     errored = [r["id"] for r in rows if r.get("error")]

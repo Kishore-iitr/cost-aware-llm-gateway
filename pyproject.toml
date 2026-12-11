@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "datasets>=5.2.0",
     "httpx>=0.29.0",       # Ollama native API (every tier)
+    "huggingface-hub",     # private HF repo that keeps Kaggle outputs (src/llmrouter/hub.py)
     "math-verify==0.9.0",  # MATH-500 equivalence check; pinned because it decides a metric
     "numpy>=2.5.5",
     "python-dotenv>=1.2.4",
@@ -23,9 +24,25 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "openai",              # tests: the OpenAI SDK talks to the gateway (no API calls)
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+# Router, gateway, cache, report (laptop). The Kaggle labeling notebook skips these:
+#   uv sync --frozen --no-group app --no-group demo
+app = [
+    "fastapi",
+    "matplotlib",
+    "scikit-learn>=1.10",     # LogisticRegression(alpha=...)
+    "sentence-transformers",  # BAAI/bge-small-en-v1.5 embeddings (router features + cache)
+    "uvicorn",
+]
+demo = [
+    "gradio",                 # quality-slider demo (scripts/demo.py)
+]
+
+[tool.uv]
+default-groups = ["dev", "app", "demo"]
 
 [tool.ruff]
 line-length = 100

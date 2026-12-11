@@ -20,6 +20,43 @@ from ..tiers import Tier
 from . import Completion
 
 
+def build_payload(tier: Tier, messages: list[dict], **option_overrides) -> dict:
+    """Request body for /api/chat (also used by the gateway's async backend)."""
+    return {
+        "model": tier.model,
+        "messages": messages,
+        "think": bool(tier.think),
+        "stream": False,
+        "keep_alive": "30m",
+        "options": {**tier.options, **option_overrides},
+    }
+
+
+def parse_response(tier: Tier, data: dict, latency_s: float) -> Completion:
+    """Turn an /api/chat reply into a Completion (token counts, timings, answer text)."""
+    msg = data.get("message") or {}
+    usage = {
+        "input_tokens": int(data.get("prompt_eval_count") or 0),
+        "output_tokens": int(data.get("eval_count") or 0),  # thinking included
+        "thinking_tokens": None if tier.think else 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+    }
+    ns = 1e-9
+    meta = {
+        "load_s": (data.get("load_duration") or 0) * ns,
+        "prompt_eval_s": (data.get("prompt_eval_duration") or 0) * ns,
+        "eval_s": (data.get("eval_duration") or 0) * ns,
+    }
+    thinking = msg.get("thinking") or ""
+    if tier.think:
+        meta["thinking_chars"] = len(thinking)
+    elif thinking:
+        meta["thinking_present"] = True  # should not happen with think=false
+    content = msg.get("content") or None  # cut off while thinking -> no answer
+    return Completion(content, data.get("done_reason"), usage, latency_s, meta=meta)
+
+
 class OllamaTier:
     def __init__(self, tier: Tier, base_url: str | None = None, timeout_s: float = 1800.0):
         if tier.provider != "ollama":
@@ -31,14 +68,7 @@ class OllamaTier:
         self.http = httpx.Client(timeout=timeout_s)
 
     def payload(self, messages: list[dict], **option_overrides) -> dict:
-        return {
-            "model": self.tier.model,
-            "messages": messages,
-            "think": bool(self.tier.think),
-            "stream": False,
-            "keep_alive": "30m",
-            "options": {**self.tier.options, **option_overrides},
-        }
+        return build_payload(self.tier, messages, **option_overrides)
 
     def complete(self, messages: list[dict], **option_overrides) -> Completion:
         t0 = time.perf_counter()
@@ -55,28 +85,7 @@ class OllamaTier:
                 latency_s=time.perf_counter() - t0,
                 error=f"{type(e).__name__}: {e}"[:300],
             )
-        latency = time.perf_counter() - t0
-        msg = data.get("message") or {}
-        usage = {
-            "input_tokens": int(data.get("prompt_eval_count") or 0),
-            "output_tokens": int(data.get("eval_count") or 0),  # thinking included
-            "thinking_tokens": None if self.tier.think else 0,
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0,
-        }
-        ns = 1e-9
-        meta = {
-            "load_s": (data.get("load_duration") or 0) * ns,
-            "prompt_eval_s": (data.get("prompt_eval_duration") or 0) * ns,
-            "eval_s": (data.get("eval_duration") or 0) * ns,
-        }
-        thinking = msg.get("thinking") or ""
-        if self.tier.think:
-            meta["thinking_chars"] = len(thinking)
-        elif thinking:
-            meta["thinking_present"] = True  # should not happen with think=false
-        content = msg.get("content") or None  # cut off while thinking -> no answer
-        return Completion(content, data.get("done_reason"), usage, latency, meta=meta)
+        return parse_response(self.tier, data, time.perf_counter() - t0)
 
     def version(self) -> str | None:
         try:

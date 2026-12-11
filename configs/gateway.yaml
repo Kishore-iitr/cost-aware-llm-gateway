@@ -1,0 +1,24 @@
+# Gateway settings (scripts/serve.py) and the shared choices of the offline evaluation.
+# Nothing paid: every tier is a local Ollama model (configs/models.yaml).
+
+ollama_base_url: null          # null = $OLLAMA_BASE_URL, else http://localhost:11434
+router: results/router/router.json   # written by scripts/train_router.py
+
+embedder:
+  model: BAAI/bge-small-en-v1.5
+  revision: null               # null = the revision the router was trained with (router.json)
+
+reference_tier: qwen4b-think   # quality reference: the operating point must match its val accuracy
+
+escalation:                    # R+E: 3-sample agreement check for thinking-off tiers
+  enabled: true
+  n_samples: 3                 # seeds 0, 1, 2 of the routed thinking-off tier
+  escalate_to: qwen4b-think
+
+cache:                         # R+E+C: semantic cache
+  enabled: true
+  db: data/gateway/cache.sqlite
+  tau: null                    # null = from results/router/cache.json (scripts/sweep_cache.py);
+                               # without that file only exact repeats hit
+
+usage_db: data/gateway/usage.sqlite   # one row per request (tier, tokens, GPU-seconds, latency)

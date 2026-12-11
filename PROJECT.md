@@ -69,7 +69,7 @@ response headers: x-cache, x-tier, x-escalated, x-gpu-seconds, x-latency-ms
 
 - **Prompt pool (1,500, stratified):** GSM8K test (400, `openai/gsm8k`), MATH-500 (all 500, `HuggingFaceH4/MATH-500`), MMLU-Pro (600 sampled across subjects, `TIGER-Lab/MMLU-Pro`). This gives a real spread from easy to hard.
 - **Splits by source item id:** 800 train / 200 val / **500 test (frozen)**. All choices (λ mapping, τ_cache, operating point) are made on val.
-- **Labels:** run all four tiers on all 1,500 prompts, on Kaggle's free T4 GPUs with the same Ollama version and model files as the laptop (`notebooks/kaggle_label_tiers.ipynb`). Runs are checkpointed and resume across Kaggle sessions.
+- **Labels:** run all four tiers on all 1,500 prompts, on Kaggle's free T4 GPUs with the same Ollama version and model files as the laptop (`notebooks/kaggle_label_tiers.ipynb`). Runs are checkpointed, and the checkpoints and finished runs are pushed to a private Hugging Face repo (free) while the notebook works, so Run All resumes across Kaggle sessions. The two thinking-off tiers also get two extra samples each (seeds 1, 2) for the 3-sample check.
 - **Speed calibration:** each tier's prefill and decode rates measured on the laptop, one request at a time, with nothing else on the GPU.
 - **Cache traffic replay (1,500 requests):** the 500 test prompts × 2 orderings, plus:
   - 250 exact repeats;
@@ -83,7 +83,7 @@ FastAPI + uvicorn, httpx (async), Ollama (native `/api/chat`), sentence-transfor
 ## Compute and cost
 
 - **$0.** Labels on Kaggle (free, ~30 GPU-h/week, 2×T4, 12 h sessions); gateway, speed calibration, latency and demo on the laptop.
-- The thinking tiers write long replies (budget 8,192 tokens, thinking included), so labeling them takes most of the Kaggle time and may need two sessions; the notebook resumes from the previous session's output.
+- The thinking tiers write long replies (budget 8,192 tokens, thinking included), so labeling them takes most of the Kaggle time and may need two sessions; the notebook pulls its progress back from the private HF repo and resumes.
 - Qwen3-4B does not fit fully in 4 GB VRAM with a long context, so `qwen4b-think` is slow on the laptop. That is a real serving cost and shows up in its measured GPU-seconds.
 
 ## Milestones
@@ -237,3 +237,29 @@ _(Claude appends here at the end of each session.)_
 1. Push to GitHub (the notebook clones it), then you run the notebook on Kaggle (GPU T4 x2, Internet on) and send `tier_labels.zip`; a second session may be needed for the thinking tiers.
 2. Speed calibration on the laptop (GPU free): prefill/decode s/token per tier → `configs/speed.yaml`.
 3. M3: router, λ sweep, B-random, oracle, frontier chart.
+
+### 2026-12-11 — all code for M2 (rest) to M6 written; nothing run yet (your request)
+
+You asked for every remaining code file now and to run them later, so **no pipeline script was run** and there are no new results. Only the unit tests and the linter ran: **166 tests pass, ruff clean.** Spent: $0.
+
+**Kaggle persistence (your rule from project 01):** `src/llmrouter/hub.py` + `scripts/hub_sync.py` (check / push / pull, private HF dataset repo `<you>/cost-aware-llm-gateway-runs`). `label_tier.py --hub-sync` pushes the checkpoint every 10 min (and at a stop or error) and the run files when a tier finishes; `--skip-if-done`. The notebook needs a Kaggle secret `HF_TOKEN` with write access, pulls `results/` and `partial/` at the start (Run All resumes), and no longer makes a zip. It also labels the extra samples (`--seed 1/2` → systems `qwen1.7b-s1`, `-s2`, `qwen4b-s1`, `-s2`) on GPU 0 before `qwen1.7b-think`.
+
+**New code, by milestone**
+- **M2:** `scripts/calibrate_speed.py` (laptop, one request at a time, warm-up dropped, rates = ratio of sums of Ollama timings → `configs/speed.yaml` + a run record); `src/llmrouter/cost.py` (GPU-seconds; extra samples priced at their tier's rates).
+- **M3:** `embed.py` (sentence-transformers bge-small-en-v1.5 on CPU, snapshot revision recorded, on-disk cache), `labels.py` (latest pool run per system, hash-checked), `router.py` (per-tier logistic regression, weights saved as JSON, numpy inference; argmax p_k − λ·cost_k, exact ties → cheaper), `evaluate.py` (curve, operating point, oracle, hull, cost-matched mix, escalation effects, AUROC/Brier, bootstrap and paired bootstrap), `experiment.py`, `records.py`. Scripts: `train_router.py` (train + val only), `eval_routing.py` (test: `single-<tier>`, `R`, `B-random`, `ORACLE`, `R+E`).
+- **M4:** `src/llmrouter/gateway/` (FastAPI `/v1/chat/completions`, `/v1/models`, `/v1/router`, `/health`; x-quality; 3-sample check with seeds 0/1/2 run concurrently; headers x-cache, x-tier, x-routed-tier, x-escalated, x-gpu-seconds, x-latency-ms, x-overhead-ms; SQLite usage log), `configs/gateway.yaml`, `scripts/serve.py`. `consistency.py`: the answer keys used by both the gateway and the offline R+E evaluation.
+- **M5:** `cache.py` (SQLite + numpy cosine, exact-repeat fast path; τ = null → exact only), `replay.py`, `scripts/make_paraphrases.py` (Qwen3-4B thinking off; a math paraphrase must keep the same numbers), `build_replay.py`, `sweep_cache.py` (τ chosen on val: highest hit rate with false-hit ≤ 1% in every ordering → `results/router/cache.json`), `replay_gateway.py` (the real app in-process over ASGI; base items answered from the labels, paraphrases and hard negatives generated live once and kept in `data/partial/replay-live_<split>.jsonl`).
+- **M6:** `scripts/bench_latency.py` (per-tier and routed latency, overhead, concurrency 1 and 4), `scripts/demo.py` (Gradio slider + val curve), `scripts/make_report.py` (`results/summary.md` with 95% CIs and paired bootstrap, 4 figures, `results/resume_bullets.md`; a bullet value that is missing or whose claim fails stays a `{placeholder}`).
+- Dependencies: `huggingface-hub` (main); groups `app` (fastapi, uvicorn, scikit-learn ≥ 1.10, sentence-transformers, matplotlib) and `demo` (gradio), on by default; the Kaggle notebook installs with `--no-group app --no-group demo`. `openai` in dev for the SDK test. `uv.lock` updated.
+
+**Choices I made that you may want to change (none of them uses the test set)**
+1. **R+E:** the same router, but its decision costs count the 3 samples plus the expected escalation (train means), and its λ is chosen again on val with the same rule as R.
+2. **B-random:** the most accurate random mix of two neighbouring tiers on the upper hull with R's test cost (expected values per item, so no sampling noise). This is the strongest random baseline at that cost.
+3. **Replay:** I read "the 500 test prompts × 2 orderings" as one stream of 1,000 requests (500 base + 250 exact repeats + 150 paraphrases + 100 hard negatives) replayed in 2 random orders, each from an empty cache. Counting the 500 base prompts twice would make half the stream exact repeats. The val replay is scaled (200 / 100 / 60 / 40) to choose τ. Hard negatives: MMLU-Pro options shuffled so the correct letter moves; math with one integer changed (+1 to +3). The new math gold is unknown, so any hit on it counts as false and it is left out of accuracy. A false hit is a hit served from another answer group.
+4. **Cache:** only single-turn requests; the cache key and embedding come from the user message.
+5. **Headline metrics:** the operating point comes from val. "Cost to match qwen4b-think on the test curve" is reported separately, as a reading of the chart.
+
+**Next steps (in order; details in README "Run it")**
+1. Push (your OK). Make a Hugging Face token with write access; add it as Kaggle secret `HF_TOKEN` and to `.env` on the laptop.
+2. Kaggle: run `notebooks/kaggle_label_tiers.ipynb` (Run All again until every job is done), then `uv run scripts/hub_sync.py pull --remote results --local results` on the laptop; check and commit the label runs.
+3. Laptop: `calibrate_speed.py` (GPU idle) → `train_router.py` → `eval_routing.py` → paraphrases (spot-check) → `build_replay.py` → `sweep_cache.py --split val` → `replay_gateway.py` → `serve.py` + `bench_latency.py` → `make_report.py`; README at the end (it must disclose the grader-fix test-set note from 2026-12-07).
